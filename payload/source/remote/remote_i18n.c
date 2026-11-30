@@ -291,6 +291,28 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Back: close", "Zurueck: schliessen", "Retour : fermer", "Terug: sluiten", "Atras: cerrar", "Indietro: chiudi" },
     /* STR_CHARGING */
     { "Charging", "Wird geladen", "En charge", "Opladen", "Cargando", "In carica" },
+    /* STR_SLEEP_TIMER */
+    { "Sleep Timer", "Sleep-Timer", "Minuterie", "Slaaptimer", "Temporizador", "Timer spegnimento" },
+    /* STR_SLEEP_NOT_SET */
+    { "Not set", "Nicht gesetzt", "Non reglee", "Niet ingesteld", "Sin programar", "Non impostato" },
+    /* STR_SLEEP_OFF_IN */
+    { "Off in %d min", "Aus in %d Min.", "Arret dans %d min", "Uit over %d min", "Apagado en %d min", "Spento tra %d min" },
+    /* STR_SLEEP_CANCELLED */
+    { "Timer cancelled", "Timer abgebrochen", "Minuterie annulee", "Timer geannuleerd", "Temporizador cancelado", "Timer annullato" },
+    /* STR_SLEEP_CANCEL */
+    { "Cancel timer", "Timer abbrechen", "Annuler", "Timer annuleren", "Cancelar", "Annulla timer" },
+    /* STR_SLEEP_ASKING */
+    { "Asking the Hub...", "Frage den Hub...", "Demande au Hub...", "Hub vragen...", "Consultando el Hub...", "Richiesta all'Hub..." },
+    /* STR_SLEEP_NO_ACTIVITY */
+    { "No activity running", "Keine Aktivitaet aktiv", "Aucune activite", "Geen activiteit actief", "Ninguna actividad", "Nessuna attivita" },
+    /* STR_SLEEP_FAILED */
+    { "Timer could not be set", "Timer nicht moeglich", "Minuterie impossible", "Timer niet ingesteld", "No se pudo programar", "Timer non impostato" },
+    /* STR_SLEEP_MINUTES */
+    { "%d min", "%d Min.", "%d min", "%d min", "%d min", "%d min" },
+    /* STR_SLEEP_HOURS */
+    { "%d h", "%d Std.", "%d h", "%d u", "%d h", "%d h" },
+    /* STR_SLEEP_HOURS_MINUTES */
+    { "%d h %d", "%d Std. %d", "%d h %d", "%d u %d", "%d h %d", "%d h %d" },
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {

@@ -74,9 +74,11 @@ int sleep_timer_start(int minutes, cJSON **resp) {
         if (resp) *resp = error_obj("minutes must be 1 to 240");
         return 400;
     }
-    orch_status_t st;
-    memset(&st, 0, sizeof(st));
-    orch_get_status(&st);
+    /* v3.1.2 backport: no orch_get_status() here */
+    struct { char activity[32]; orch_state_t state; } st;
+    const char *cur = orch_get_current_activity();
+    snprintf(st.activity, sizeof(st.activity), "%s", cur ? cur : "");
+    st.state = orch_get_state();
     if (!st.activity[0] || strcmp(st.activity, ORCH_POWEROFF_ID) == 0 || st.state == ORCH_STATE_STOPPING) {
         if (resp) *resp = error_obj("no activity running");
         return 409;

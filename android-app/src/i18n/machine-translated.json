@@ -992,7 +992,8 @@
     "sleep_timer_hours_opt",
     "sleep_timer_dev_opt",
     "sleep_timer_left",
-    "sleep_timer_failed"
+    "sleep_timer_failed",
+    "sleep_timer_menu_opt"
   ],
   "fr": [
     "map_action_help",
@@ -1986,7 +1987,8 @@
     "sleep_timer_hours_opt",
     "sleep_timer_dev_opt",
     "sleep_timer_left",
-    "sleep_timer_failed"
+    "sleep_timer_failed",
+    "sleep_timer_menu_opt"
   ],
   "nl": [
     "map_action_help",
@@ -2980,7 +2982,8 @@
     "sleep_timer_hours_opt",
     "sleep_timer_dev_opt",
     "sleep_timer_left",
-    "sleep_timer_failed"
+    "sleep_timer_failed",
+    "sleep_timer_menu_opt"
   ],
   "es": [
     "map_action_help",
@@ -3974,7 +3977,8 @@
     "sleep_timer_hours_opt",
     "sleep_timer_dev_opt",
     "sleep_timer_left",
-    "sleep_timer_failed"
+    "sleep_timer_failed",
+    "sleep_timer_menu_opt"
   ],
   "it": [
     "map_action_help",
@@ -4968,6 +4972,7 @@
     "sleep_timer_hours_opt",
     "sleep_timer_dev_opt",
     "sleep_timer_left",
-    "sleep_timer_failed"
+    "sleep_timer_failed",
+    "sleep_timer_menu_opt"
   ]
 }

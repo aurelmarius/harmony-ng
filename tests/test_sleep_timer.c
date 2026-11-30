@@ -32,11 +32,8 @@ static char g_act[32] = "-1";
 static orch_state_t g_state = ORCH_STATE_IDLE;
 static int g_poweroffs;
 
-void orch_get_status(orch_status_t *st) {
-    memset(st, 0, sizeof(*st));
-    snprintf(st->activity, sizeof(st->activity), "%s", g_act);
-    st->state = g_state;
-}
+const char *orch_get_current_activity(void) { return g_act; }
+orch_state_t orch_get_state(void) { return g_state; }
 
 int orch_power_off(int dry_run, char *preview_json, size_t preview_len) {
     (void)preview_json;
