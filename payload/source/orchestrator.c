@@ -293,6 +293,19 @@ int orch_get_queued_activity(char *buf, size_t len) {
     return buf[0] != '\0';
 }
 
+void orch_get_status(orch_status_t *st) {
+    if (!st) return;
+    pthread_mutex_lock(&g_act_lock);
+    snprintf(st->activity, sizeof(st->activity), "%s", g_current_act);
+    st->busy = orch_is_busy();
+    snprintf(st->target, sizeof(st->target), "%s", st->busy ? g_target_act : g_current_act);
+    if (st->busy) st->state = (strcmp(g_target_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING;
+    else st->state = (strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING;
+    st->sending = orch_is_sending();
+    snprintf(st->queued, sizeof(st->queued), "%s", g_queued_act);
+    pthread_mutex_unlock(&g_act_lock);
+}
+
 /* True when id names a configured activity (PowerOff's "-1" included) */
 static int activity_known(const char *id) {
     if (strcmp(id, ORCH_POWEROFF_ID) == 0) return 1;
