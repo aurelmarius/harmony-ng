@@ -1189,7 +1189,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const devs = this.inventory?.devices || [];
     // The studio's device is the one in manageDeviceSelect; selectedDeviceId
     // is the device of the Devices tab, not the studio's.
-    const devId = document.getElementById('manageDeviceSelect')?.value;
+    const devId = document.getElementById('manageDeviceSelect')?.value || this.selectedDeviceId;
     const dev = devs.find(d => String(d.id) === String(devId)) || null;
     return dev ? this.studioView(dev) : null;
   }
