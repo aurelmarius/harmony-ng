@@ -836,17 +836,15 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
         return -6;
     }
 
-    /* Home Assistant (ha_bridge.h): the command is an ha_command event to the integration, sent
-     * and answered outside the send lock below, so a slow service never holds other devices.
-     * A device of type "homeassistant", or any command whose keyCode is "HA:<entity>:<action>". */
-    {
-        const cJSON *j_dt = cJSON_GetObjectItemCaseSensitive(target_dev, "type");
-        const char *ha_kc = target_cmd ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(target_cmd, "keyCode")) : NULL;
-        int ha_dev = cJSON_IsString(j_dt) && strcasecmp(j_dt->valuestring, HA_DEVICE_TYPE) == 0;
-        if (ha_dev || (ha_kc && strncasecmp(ha_kc, HA_KEYCODE_PREFIX, strlen(HA_KEYCODE_PREFIX)) == 0)) {
-            if (!target_cmd) return -6;
-            return ha_bridge_send_keycode(ha_kc, action);
-        }
+    /* Home Assistant (ha_bridge.h): a command on the "ha" transport (any command of the Home
+     * Assistant device, or one a combined device sends on "ha") is an ha_command event to the
+     * integration, sent and answered outside the send lock below, so a slow service never holds
+     * other devices. A combined device's "ha" command whose transport is off its list falls
+     * through to the refusal below. */
+    if (device_is_homeassistant(target_dev) ||
+        (target_cmd && device_is_combined(target_dev) && device_command_transport(target_dev, target_cmd) == DEV_TR_HA)) {
+        if (!target_cmd) return -6;
+        return ha_bridge_send_command(target_cmd, action);
     }
 
     check_and_trigger_bt_reconnect_for_command(devs, target_id_str[0] ? target_id_str : target, dev_name, command);

@@ -428,6 +428,14 @@ int ha_bridge_send(const char *key, const char *action_id, int may_wait) {
     if (g_main_thread_set && pthread_equal(pthread_self(), g_main_thread)) may_wait = 0;
 
     pthread_mutex_lock(&g_lock);
+    /* no integration first: the answer a person can act on, whatever the catalog holds */
+    int fd = -1;
+    unsigned int gen = 0;
+    if (!owner_alive_locked(&fd, &gen) || !g_hooks.send) {
+        pthread_mutex_unlock(&g_lock);
+        printf("[!] HA: %s %s not sent: no Home Assistant integration connected\n", key, action_id);
+        return HA_ERR_OFFLINE;
+    }
     const ha_entity_t *ent = NULL;
     for (int i = 0; i < g_count; i++) {
         if (strcmp(g_catalog[i].key, key) == 0) {
@@ -439,13 +447,6 @@ int ha_bridge_send(const char *key, const char *action_id, int may_wait) {
         pthread_mutex_unlock(&g_lock);
         printf("[!] HA: %s %s not sent: not in the catalog\n", key, action_id);
         return HA_ERR_UNKNOWN;
-    }
-    int fd = -1;
-    unsigned int gen = 0;
-    if (!owner_alive_locked(&fd, &gen) || !g_hooks.send) {
-        pthread_mutex_unlock(&g_lock);
-        printf("[!] HA: %s %s not sent: no Home Assistant integration connected\n", key, action_id);
-        return HA_ERR_OFFLINE;
     }
     unsigned int id = g_next_request++;
     if (g_next_request == 0) g_next_request = 1;
@@ -497,9 +498,21 @@ int ha_bridge_send(const char *key, const char *action_id, int may_wait) {
     return rc;
 }
 
-int ha_bridge_send_keycode(const char *keycode, int btn_action) {
-    char key[HA_KEY_MAX], act[HA_ACTION_MAX];
-    if (!ha_bridge_parse_keycode(keycode, key, sizeof(key), act, sizeof(act))) return HA_ERR_UNKNOWN;
+/* The entity and action a command names: "entityId" and "action" (the "ha" transport), or the
+ * first test build's keyCode "HA:<entity>:<action>" (converted at load, config_sanitize.c) */
+static int command_target(const cJSON *c, char *key, size_t key_len, char *act, size_t act_len) {
+    const char *e = json_text(c, "entityId");
+    const char *a = json_text(c, "action");
+    if (e && a && e[0] && a[0] && strlen(e) < key_len && strlen(a) < act_len) {
+        snprintf(key, key_len, "%s", e);
+        snprintf(act, act_len, "%s", a);
+        return 1;
+    }
+    return ha_bridge_parse_keycode(json_text(c, "keyCode"), key, key_len, act, act_len);
+}
+
+int ha_bridge_send_entity(const char *key, const char *act, int btn_action) {
+    if (!key || !act) return HA_ERR_UNKNOWN;
     if (btn_action == BTN_RELEASE) return 0;
     if (btn_action == BTN_REPEAT) {
         /* a held Toggle must not flip back and forth; Dim + and Vol - go on while held */
@@ -510,6 +523,28 @@ int ha_bridge_send_keycode(const char *keycode, int btn_action) {
         return ha_bridge_send(key, act, 0);
     }
     return ha_bridge_send(key, act, 1);
+}
+
+int ha_bridge_send_command(const cJSON *cmd, int btn_action) {
+    char key[HA_KEY_MAX], act[HA_ACTION_MAX];
+    if (!command_target(cmd, key, sizeof(key), act, sizeof(act))) return HA_ERR_UNKNOWN;
+    return ha_bridge_send_entity(key, act, btn_action);
+}
+
+int ha_bridge_send_keycode(const char *keycode, int btn_action) {
+    char key[HA_KEY_MAX], act[HA_ACTION_MAX];
+    if (!ha_bridge_parse_keycode(keycode, key, sizeof(key), act, sizeof(act))) return HA_ERR_UNKNOWN;
+    return ha_bridge_send_entity(key, act, btn_action);
+}
+
+int ha_bridge_catalog_has(const char *key, const char *act) {
+    int found = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; key && act && i < g_count && !found; i++) {
+        found = strcmp(g_catalog[i].key, key) == 0 && ha_domain_action(g_catalog[i].domain, act) != NULL;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return found;
 }
 
 int ha_bridge_result(const cJSON *req) {
@@ -550,11 +585,23 @@ static int is_ha_device(const cJSON *d) {
     return t && strcasecmp(t, HA_DEVICE_TYPE) == 0;
 }
 
-static const cJSON *command_by_keycode(const cJSON *cmds, const char *kc) {
-    const cJSON *c = NULL;
+static int is_combined_device(const cJSON *d) {
+    const char *t = json_text(d, "type");
+    return t && strcasecmp(t, "Combined") == 0;
+}
+
+/* A command on the "ha" transport (a combined device's, or any command of the Home Assistant device) */
+static int command_on_ha(const cJSON *dev, const cJSON *c) {
+    if (is_ha_device(dev)) return 1;
+    const char *t = json_text(c, "transport");
+    return is_combined_device(dev) && t && strcasecmp(t, "ha") == 0;
+}
+
+static cJSON *command_by_target(const cJSON *cmds, const char *key, const char *act) {
+    cJSON *c = NULL;
     cJSON_ArrayForEach(c, cmds) {
-        const char *k = json_text(c, "keyCode");
-        if (k && strcmp(k, kc) == 0) return c;
+        char k[HA_KEY_MAX], a[HA_ACTION_MAX];
+        if (command_target(c, k, sizeof(k), a, sizeof(a)) && strcmp(k, key) == 0 && strcmp(a, act) == 0) return c;
     }
     return NULL;
 }
@@ -595,6 +642,14 @@ static void set_unavailable(cJSON *cmd, int unavailable, int *changed) {
     *changed = 1;
 }
 
+static void set_text(cJSON *o, const char *k, const char *v, int *changed) {
+    const char *now = json_text(o, k);
+    if (now && strcmp(now, v) == 0) return;
+    cJSON_DeleteItemFromObjectCaseSensitive(o, k);
+    cJSON_AddStringToObject(o, k, v);
+    *changed = 1;
+}
+
 int ha_bridge_merge_device(cJSON *devices_root) {
     static ha_entity_t cat[HA_CATALOG_MAX];
     static pthread_mutex_t s_merge_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -614,11 +669,7 @@ int ha_bridge_merge_device(cJSON *devices_root) {
             break;
         }
     }
-    if (!dev) {
-        if (n == 0) {
-            pthread_mutex_unlock(&s_merge_lock);
-            return 0;
-        }
+    if (!dev && n > 0) {
         char id[32];
         next_device_id(devs, id, sizeof(id));
         dev = cJSON_CreateObject();
@@ -636,70 +687,83 @@ int ha_bridge_merge_device(cJSON *devices_root) {
         changed = 1;
         printf("[+] HA: device \"%s\" (id %s) created\n", HA_DEVICE_NAME, id);
     }
-    /* the icon only when the device has none: one picked in the web UI stays */
-    const cJSON *icon = cJSON_GetObjectItemCaseSensitive(dev, "icon");
-    int icon_unset = !(cJSON_IsString(icon) && icon->valuestring[0]) && !cJSON_IsNumber(icon);
-    if (icon_unset || (cJSON_IsString(icon) && strcmp(icon->valuestring, HA_DEVICE_ICON_OLD) == 0)) {
-        cJSON_DeleteItemFromObjectCaseSensitive(dev, "icon");
-        cJSON_AddStringToObject(dev, "icon", HA_DEVICE_ICON);
-        changed = 1;
-    }
-    cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev, "commands");
-    if (!cJSON_IsArray(cmds)) {
-        cJSON_DeleteItemFromObjectCaseSensitive(dev, "commands");
-        cmds = cJSON_AddArrayToObject(dev, "commands");
-        changed = 1;
-    }
-
-    /* every catalog action: there (available again) or added */
-    for (int i = 0; i < n; i++) {
-        int na = 0;
-        const ha_action_t *acts = ha_domain_actions(cat[i].domain, &na);
-        for (int k = 0; k < na; k++) {
-            char kc[HA_KEY_MAX + HA_ACTION_MAX + 8];
-            snprintf(kc, sizeof(kc), HA_KEYCODE_PREFIX "%s:%s", cat[i].key, acts[k].id);
-            cJSON *have = (cJSON *)command_by_keycode(cmds, kc);
-            if (have) {
-                set_unavailable(have, 0, &changed);
-                continue;
-            }
-            char name[HA_CMD_NAME_MAX];
-            ha_bridge_command_name(&cat[i], &acts[k], name, sizeof(name));
-            /* two entities of one name ("Lamp" in two rooms), or a name a removed entity's
-             * command keeps: the area, then a number, makes it unique */
-            if (command_name_taken(cmds, name) && cat[i].area[0]) {
-                ha_entity_t alt = cat[i];
-                char nm[HA_NAME_MAX + HA_AREA_MAX + 4];
-                snprintf(nm, sizeof(nm), "%s (%s)", cat[i].name, cat[i].area);
-                copy_clean(alt.name, sizeof(alt.name), nm);
-                ha_bridge_command_name(&alt, &acts[k], name, sizeof(name));
-            }
-            for (int s = 2; command_name_taken(cmds, name) && s < 100; s++) {
-                ha_entity_t alt = cat[i];
-                char nm[HA_NAME_MAX + 8];
-                snprintf(nm, sizeof(nm), "%s %d", cat[i].name, s);
-                copy_clean(alt.name, sizeof(alt.name), nm);
-                ha_bridge_command_name(&alt, &acts[k], name, sizeof(name));
-            }
-            cJSON *c = cJSON_CreateObject();
-            cJSON_AddStringToObject(c, "name", name);
-            cJSON_AddStringToObject(c, "keyCode", kc);
-            cJSON_AddStringToObject(c, "raw", kc);
-            cJSON_AddItemToArray(cmds, c);
+    if (dev) {
+        /* the type's own spelling (the first test build wrote "homeassistant") */
+        set_text(dev, "type", HA_DEVICE_TYPE, &changed);
+        /* the icon only when the device has none: one picked in the web UI stays */
+        const cJSON *icon = cJSON_GetObjectItemCaseSensitive(dev, "icon");
+        int icon_unset = !(cJSON_IsString(icon) && icon->valuestring[0]) && !cJSON_IsNumber(icon);
+        if (icon_unset || (cJSON_IsString(icon) && strcmp(icon->valuestring, HA_DEVICE_ICON_OLD) == 0)) {
+            cJSON_DeleteItemFromObjectCaseSensitive(dev, "icon");
+            cJSON_AddStringToObject(dev, "icon", HA_DEVICE_ICON);
             changed = 1;
         }
+        cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev, "commands");
+        if (!cJSON_IsArray(cmds)) {
+            cJSON_DeleteItemFromObjectCaseSensitive(dev, "commands");
+            cmds = cJSON_AddArrayToObject(dev, "commands");
+            changed = 1;
+        }
+
+        /* every catalog action: there (available again, in the transport's form) or added */
+        for (int i = 0; i < n; i++) {
+            int na = 0;
+            const ha_action_t *acts = ha_domain_actions(cat[i].domain, &na);
+            for (int k = 0; k < na; k++) {
+                cJSON *have = command_by_target(cmds, cat[i].key, acts[k].id);
+                if (have) {
+                    set_text(have, "transport", "ha", &changed);
+                    set_text(have, "entityId", cat[i].key, &changed);
+                    set_text(have, "action", acts[k].id, &changed);
+                    if (cJSON_GetObjectItemCaseSensitive(have, "keyCode")) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(have, "keyCode");
+                        cJSON_DeleteItemFromObjectCaseSensitive(have, "raw");
+                        changed = 1;
+                    }
+                    continue;
+                }
+                char name[HA_CMD_NAME_MAX];
+                ha_bridge_command_name(&cat[i], &acts[k], name, sizeof(name));
+                /* two entities of one name ("Lamp" in two rooms), or a name a removed entity's
+                 * command keeps: the area, then a number, makes it unique */
+                if (command_name_taken(cmds, name) && cat[i].area[0]) {
+                    ha_entity_t alt = cat[i];
+                    char nm[HA_NAME_MAX + HA_AREA_MAX + 4];
+                    snprintf(nm, sizeof(nm), "%s (%s)", cat[i].name, cat[i].area);
+                    copy_clean(alt.name, sizeof(alt.name), nm);
+                    ha_bridge_command_name(&alt, &acts[k], name, sizeof(name));
+                }
+                for (int s = 2; command_name_taken(cmds, name) && s < 100; s++) {
+                    ha_entity_t alt = cat[i];
+                    char nm[HA_NAME_MAX + 8];
+                    snprintf(nm, sizeof(nm), "%s %d", cat[i].name, s);
+                    copy_clean(alt.name, sizeof(alt.name), nm);
+                    ha_bridge_command_name(&alt, &acts[k], name, sizeof(name));
+                }
+                cJSON *c = cJSON_CreateObject();
+                cJSON_AddStringToObject(c, "name", name);
+                cJSON_AddStringToObject(c, "transport", "ha");
+                cJSON_AddStringToObject(c, "entityId", cat[i].key);
+                cJSON_AddStringToObject(c, "action", acts[k].id);
+                cJSON_AddItemToArray(cmds, c);
+                changed = 1;
+            }
+        }
     }
 
-    /* commands of entities that left the catalog (or of an action a domain no longer has) */
-    cJSON *c = NULL;
-    cJSON_ArrayForEach(c, cmds) {
-        char key[HA_KEY_MAX], act[HA_ACTION_MAX];
-        if (!ha_bridge_parse_keycode(json_text(c, "keyCode"), key, sizeof(key), act, sizeof(act))) continue;
-        int found = 0;
-        for (int i = 0; i < n && !found; i++) {
-            found = strcmp(cat[i].key, key) == 0 && ha_domain_action(cat[i].domain, act) != NULL;
+    /* every Home Assistant command, on this device or on a combined one: unavailable while its
+     * entity (or the action, for a domain that no longer has it) is not exported */
+    cJSON_ArrayForEach(d, devs) {
+        cJSON *c = NULL;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+            char key[HA_KEY_MAX], act[HA_ACTION_MAX];
+            if (!command_on_ha(d, c) || !command_target(c, key, sizeof(key), act, sizeof(act))) continue;
+            int found = 0;
+            for (int i = 0; i < n && !found; i++) {
+                found = strcmp(cat[i].key, key) == 0 && ha_domain_action(cat[i].domain, act) != NULL;
+            }
+            set_unavailable(c, !found, &changed);
         }
-        set_unavailable(c, !found, &changed);
     }
     pthread_mutex_unlock(&s_merge_lock);
     return changed;
@@ -736,7 +800,7 @@ int ha_bridge_write_icon(const char *dir) {
 
 const char *ha_bridge_strerror(int rc) {
     switch (rc) {
-    case HA_ERR_OFFLINE: return "Home Assistant is not connected";
+    case HA_ERR_OFFLINE: return "Home Assistant not connected";
     case HA_ERR_TIMEOUT: return "Home Assistant did not answer in time";
     case HA_ERR_FAILED: return "Home Assistant could not run the action";
     case HA_ERR_UNKNOWN: return "The entity is no longer exported by Home Assistant";

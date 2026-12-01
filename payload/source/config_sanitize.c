@@ -298,6 +298,49 @@ int press_min_repeats_value(const cJSON *j, int *out) {
     return 1;
 }
 
+/* The entity and action of a Home Assistant command: "entityId" and "action", or the first test
+ * build's keyCode (or raw) "HA:<entity>:<action>". 1 when both are there and well formed
+ * (entity: "<domain>.<object_id>" of [a-z0-9_]; action: [a-z_]) */
+static int ha_id_ok(const char *s, int entity) {
+    int dots = 0;
+    size_t n = s ? strlen(s) : 0;
+    if (n == 0 || n >= (entity ? HA_KEY_MAX : HA_ACTION_MAX)) return 0;
+    for (const char *p = s; *p; p++) {
+        if (*p == '.' && entity) {
+            if (p == s || !p[1]) return 0;
+            dots++;
+        } else if (!(islower((unsigned char)*p) || *p == '_' || (entity && isdigit((unsigned char)*p)))) {
+            return 0;
+        }
+    }
+    return entity ? dots == 1 : 1;
+}
+
+static int ha_command_target(const cJSON *c, char *ent, size_t ent_len, char *act, size_t act_len) {
+    const char *e = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "entityId"));
+    const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "action"));
+    if (ha_id_ok(e, 1) && ha_id_ok(a, 0)) {
+        snprintf(ent, ent_len, "%s", e);
+        snprintf(act, act_len, "%s", a);
+        return 1;
+    }
+    const char *keys[] = { "keyCode", "raw" };
+    for (int k = 0; k < 2; k++) {
+        const char *kc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, keys[k]));
+        size_t pl = strlen(HA_KEYCODE_PREFIX);
+        if (!kc || strncasecmp(kc, HA_KEYCODE_PREFIX, pl) != 0) continue;
+        const char *colon = strrchr(kc + pl, ':');
+        if (!colon) continue;
+        size_t el = (size_t)(colon - (kc + pl));
+        if (el == 0 || el >= ent_len) continue;
+        memcpy(ent, kc + pl, el);
+        ent[el] = '\0';
+        snprintf(act, act_len, "%s", colon + 1);
+        if (ha_id_ok(ent, 1) && ha_id_ok(act, 0)) return 1;
+    }
+    return 0;
+}
+
 void sanitize_devices_json(cJSON *root) {
     if (!root) return;
 
@@ -437,6 +480,9 @@ void sanitize_devices_json(cJSON *root) {
         } else if (type_str && type_str[0]) {
             final_type = type_str;
         }
+        /* the first test build's "homeassistant" is written as the type's own spelling */
+        if (!combined && !is_plugin && !net_kind && !is_mqtt && !is_bt && device_is_homeassistant(src_d))
+            final_type = HA_DEVICE_TYPE;
         cJSON_AddStringToObject(cdev, "type", final_type);
         if (combined) {
             /* in the saved order, once each: the first is the default of a command */
@@ -452,8 +498,8 @@ void sanitize_devices_json(cJSON *root) {
             if (!added) cJSON_AddItemToArray(jtr, cJSON_CreateString(device_transport_name(tr_first)));
         }
         /* what keeps its settings: the one transport of a device, or each one a combined lists */
-        /* Home Assistant entities (ha_bridge.h): commands only, no infrared settings */
-        int is_ha = !combined && !is_plugin && !net_kind && !is_mqtt && !is_bt && strcasecmp(final_type, HA_DEVICE_TYPE) == 0;
+        /* Home Assistant (ha_bridge.h): every command on the "ha" transport, no infrared settings */
+        int is_ha = !combined && !is_plugin && !net_kind && !is_mqtt && !is_bt && device_is_homeassistant(src_d);
         int has_ir = combined ? (keep_mask & DEV_TR_IR) != 0 : (!is_bt && !is_mqtt && !is_plugin && !net_kind && !is_ha);
         int has_bt = combined ? (keep_mask & DEV_TR_BT) != 0 : is_bt;
         int has_mqtt = combined ? (keep_mask & DEV_TR_MQTT) != 0 : is_mqtt;
@@ -636,6 +682,29 @@ void sanitize_devices_json(cJSON *root) {
                 cJSON *ccmd = cJSON_CreateObject();
                 cJSON_AddStringToObject(ccmd, "name", cmd_name);
 
+                /* A Home Assistant command (the Home Assistant device's, or one on the "ha"
+                 * transport of a combined device): the entity and the action, no code. One of the
+                 * first test build (keyCode "HA:<entity>:<action>") is converted, its name kept. */
+                {
+                    const cJSON *jct = cJSON_GetObjectItemCaseSensitive(c, "transport");
+                    int on_ha = is_ha || (combined && cJSON_IsString(jct) && device_transport_bit(jct->valuestring) == DEV_TR_HA);
+                    char ha_ent[HA_KEY_MAX], ha_act[HA_ACTION_MAX];
+                    if (on_ha) {
+                        if (!ha_command_target(c, ha_ent, sizeof(ha_ent), ha_act, sizeof(ha_act))) {
+                            fprintf(stderr, "[!] Config: Home Assistant command \"%s\" without an entity left out\n", cmd_name);
+                            cJSON_Delete(ccmd);
+                            continue;
+                        }
+                        cJSON_AddStringToObject(ccmd, "transport", device_transport_name(DEV_TR_HA));
+                        cJSON_AddStringToObject(ccmd, "entityId", ha_ent);
+                        cJSON_AddStringToObject(ccmd, "action", ha_act);
+                        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(c, "unavailable")))
+                            cJSON_AddTrueToObject(ccmd, "unavailable");
+                        cJSON_AddItemToArray(clean_cmds, ccmd);
+                        continue;
+                    }
+                }
+
                 cJSON *ckc = cJSON_GetObjectItemCaseSensitive(c, "keyCode");
                 const char *kc_str = (ckc && ckc->valuestring) ? ckc->valuestring : "";
 
@@ -687,10 +756,6 @@ void sanitize_devices_json(cJSON *root) {
                     if (rep_val < 0 || rep_val > 255) rep_val = 3;
                     cJSON_AddNumberToObject(ccmd, "repeats", rep_val);
                 }
-
-                /* an entity that left the integration's catalog: kept, marked (ha_bridge_merge_device) */
-                if (is_ha && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(c, "unavailable")))
-                    cJSON_AddTrueToObject(ccmd, "unavailable");
 
                 cJSON *cmacro = cJSON_GetObjectItemCaseSensitive(c, "isMacro");
                 if (cmacro && cJSON_IsTrue(cmacro)) cJSON_AddBoolToObject(ccmd, "isMacro", 1);

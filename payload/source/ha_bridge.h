@@ -6,8 +6,9 @@
  *
  * The ha-harmony-ng integration sends the entities the user picked in its options over the
  * WebSocket it already holds (action ha_catalog). The Hub keeps that catalog in RAM and in
- * HA_CATALOG_FILE, and keeps one device of type "homeassistant" whose commands are the
- * catalog's entity actions ("<entity name>: <action>", keyCode "HA:<entity_id>:<action>"), so
+ * HA_CATALOG_FILE, and keeps one device of type "HomeAssistant" whose commands are the
+ * catalog's entity actions, named "<entity name>: <action>", on the "ha" transport
+ * ({"transport": "ha", "entityId", "action"}, net_device.h DEV_TR_HA; no code), so
  * keys, screen buttons, activity steps and the web UI can use them like any device command.
  *
  * Sending one of those commands is the event ha_command {"requestId", "key", "action"} to the
@@ -32,7 +33,8 @@ extern "C" {
 #define HA_CATALOG_FILE "/data/harmony/config/ha_catalog.json"
 #endif
 #define HA_CATALOG_MAX 64
-#define HA_DEVICE_TYPE "homeassistant"
+/* The device type; the first test build wrote "homeassistant" (any case is the same type) */
+#define HA_DEVICE_TYPE "HomeAssistant"
 #define HA_DEVICE_NAME "Home Assistant"
 /* The device's icon: a custom icon compiled into hub_daemon (ha_icon_png.h), written to
  * HA_ICON_DIR as HA_DEVICE_ICON once the catalog has entities, so the web UI shows it and hub_rf sends it to the remotes
@@ -86,7 +88,7 @@ typedef struct {
     int (*send)(int fd, unsigned int gen, const char *text);
     /* 1 while the client fd of generation gen is connected */
     int (*alive)(int fd, unsigned int gen);
-    /* the catalog changed: bring the "homeassistant" device in step (ha_bridge_merge_device) */
+    /* the catalog changed: bring the "HomeAssistant" device in step (ha_bridge_merge_device) */
     void (*catalog_changed)(void);
 } ha_bridge_hooks_t;
 
@@ -125,10 +127,16 @@ void ha_bridge_forget_client(void);
  * it waited), or HA_ERR_*.
  */
 int ha_bridge_send(const char *key, const char *action_id, int may_wait);
-/* The command of a "homeassistant" device's keyCode "HA:<key>:<action>": the same as
- * ha_bridge_send(). btn_action as hw_action.h's HW_BTN_ACTION_*: a release sends nothing, a
- * hold (repeat) sends again only an action that repeats (and does not wait). */
+/* A press of an entity action: ha_bridge_send(), with btn_action as hw_action.h's
+ * HW_BTN_ACTION_*: a release sends nothing, a hold (repeat) sends again only an action that
+ * repeats (and does not wait). */
+int ha_bridge_send_entity(const char *key, const char *action_id, int btn_action);
+/* The same for a command on the "ha" transport ({"entityId", "action"}; also the first test
+ * build's keyCode "HA:<key>:<action>") */
+int ha_bridge_send_command(const cJSON *cmd, int btn_action);
 int ha_bridge_send_keycode(const char *keycode, int btn_action);
+/* 1 when the catalog exports entity key with an action of that id */
+int ha_bridge_catalog_has(const char *key, const char *action_id);
 /* Splits "HA:<key>:<action>"; 1 when it is one */
 int ha_bridge_parse_keycode(const char *keycode, char *key, size_t key_len, char *action, size_t action_len);
 
@@ -138,10 +146,12 @@ int ha_bridge_parse_keycode(const char *keycode, char *key, size_t key_len, char
 int ha_bridge_result(const cJSON *req);
 
 /*
- * Brings the "homeassistant" device of a devices.json tree in step with the catalog: created
+ * Brings the "HomeAssistant" device of a devices.json tree in step with the catalog: created
  * (id: the next free number, name HA_DEVICE_NAME) when the catalog has entities and there is
- * none; one command per entity action, added when missing; a command whose entity left the
- * catalog stays, with "unavailable": true, so no binding breaks silently. Commands are never
+ * none; one command per entity action ({"name", "transport": "ha", "entityId", "action"}),
+ * added when missing and found by its entity and action, so a name the user changed stays.
+ * Every command on the "ha" transport (this device's and a combined device's) whose entity left
+ * the catalog stays, with "unavailable": true, so no binding breaks silently. Commands are never
  * renamed or removed. Returns 1 when the tree changed, 0 when not.
  */
 int ha_bridge_merge_device(cJSON *devices_root);

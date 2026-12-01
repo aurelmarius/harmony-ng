@@ -968,6 +968,7 @@
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="new-tr-chk" value="tcp"> <span data-i18n="trans_tcp">TCP (Network)</span></label>
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="new-tr-chk" value="mqtt"> <span data-i18n="trans_mqtt">MQTT (Smart Home / Virtual)</span></label>
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="new-tr-chk" value="plugin"> <span data-i18n="combined_plugin_lbl">Plugin</span></label>
+                <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="new-tr-chk" value="ha"> <span data-i18n="trans_ha">Home Assistant</span></label>
             </div>
             <div id="newDevicePluginPickWrap" style="display: none; margin-top: 8px;">
               <label for="newDevicePluginPick" class="mini" data-i18n="combined_plugin_lbl">Plugin</label>
@@ -1107,6 +1108,7 @@
                     <option value="HTTP" data-i18n="trans_http">HTTP / HTTPS (Network)</option>
                     <option value="TCP" data-i18n="trans_tcp">TCP (Network)</option>
                     <option value="Combined" data-i18n="trans_combined">Combined (several transports)</option>
+                    <option value="HomeAssistant" data-i18n="trans_ha" hidden>Home Assistant</option>
                   </select>
                 </div>
                 <div>
@@ -1128,6 +1130,7 @@
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="edit-tr-chk" value="tcp"> <span data-i18n="trans_tcp">TCP (Network)</span></label>
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="edit-tr-chk" value="mqtt"> <span data-i18n="trans_mqtt">MQTT (Smart Home / Virtual)</span></label>
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="edit-tr-chk" value="plugin"> <span data-i18n="combined_plugin_lbl">Plugin</span></label>
+                <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="edit-tr-chk" value="ha"> <span data-i18n="trans_ha">Home Assistant</span></label>
                 </div>
                 <div id="editDevPluginPickWrap" style="display: none; margin-top: 6px;">
                   <label for="editDevPluginPick" class="mini muted" data-i18n="combined_plugin_lbl">Plugin</label>
@@ -1764,6 +1767,7 @@
           </div>
 
           <!-- Mode 6: MQTT Command -->
+          <div id="addModeHa" class="ha-add-panel" style="display: none;"></div>
           <div id="addModeMqtt" class="mqtt-add-panel" style="display: none;">
             <div class="callout" style="margin-bottom: 12px;">
               <strong data-i18n="add_mqtt_command_btn">Add MQTT Command</strong>

@@ -1,5 +1,5 @@
 /* Home Assistant entities on the Hub (payload/source/ha_bridge.c): the catalog the integration
- * sends, the "homeassistant" device's commands and the ha_command / ha_command_result round trip.
+ * sends, the Home Assistant device's commands (the "ha" transport: entityId and action, no code) and the ha_command / ha_command_result round trip.
  * The WebSocket is a fake: the test reads the frames the bridge sends and answers them from a
  * thread, as the integration does from Home Assistant. */
 #define _GNU_SOURCE
@@ -101,7 +101,7 @@ static const cJSON *find_ha_device(const cJSON *root) {
     const cJSON *d = NULL;
     cJSON_ArrayForEach(d, cJSON_GetObjectItem(root, "devices")) {
         const cJSON *t = cJSON_GetObjectItem(d, "type");
-        if (cJSON_IsString(t) && strcmp(t->valuestring, "homeassistant") == 0) return d;
+        if (cJSON_IsString(t) && strcmp(t->valuestring, "HomeAssistant") == 0) return d;
     }
     return NULL;
 }
@@ -150,7 +150,7 @@ int main(void) {
 
     /* 2. Nothing sent without a catalog or an integration */
     CHECK(!ha_bridge_connected());
-    CHECK(ha_bridge_send("light.living", "toggle", 1) == HA_ERR_UNKNOWN);
+    CHECK(ha_bridge_send("light.living", "toggle", 1) == HA_ERR_OFFLINE); /* no integration comes first */
 
     /* 3. Catalog validation: refused as a whole, the old catalog stays */
     CHECK(set_catalog("{}") < 0);
@@ -222,7 +222,10 @@ int main(void) {
     /* 5 light + 3 cover + 1 scene + 3 switch + 3 input_boolean + 1 script */
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(dev, "commands")) == 16);
     const cJSON *c = find_cmd(dev, "Living lights: Toggle");
-    CHECK(c && strcmp(cJSON_GetObjectItem(c, "keyCode")->valuestring, "HA:light.living:toggle") == 0);
+    CHECK(c && strcmp(cJSON_GetObjectItem(c, "transport")->valuestring, "ha") == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(c, "entityId")->valuestring, "light.living") == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(c, "action")->valuestring, "toggle") == 0);
+    CHECK(!cJSON_GetObjectItem(c, "keyCode") && !cJSON_GetObjectItem(c, "raw"));
     CHECK(find_cmd(dev, "Blinds b: Stop"));
     CHECK(find_cmd(dev, "Movie: Run"));
     CHECK(find_cmd(dev, "Lamp: On"));               /* the first Lamp */
@@ -314,6 +317,16 @@ int main(void) {
     CHECK(ha_bridge_send_keycode("HA:light.living:toggle", 2) == 0 && g_frames == before);
     CHECK(ha_bridge_send_keycode("HA:light.living:brightness_up", 2) == 0 && g_frames == before + 1);
     CHECK(ha_bridge_send_keycode("IR:nothing", 0) == HA_ERR_UNKNOWN);
+    {
+        cJSON *cmd = cJSON_Parse("{\"name\":\"x\",\"transport\":\"ha\",\"entityId\":\"light.living\",\"action\":\"brightness_up\"}");
+        CHECK(ha_bridge_send_command(cmd, 2) == 0 && g_frames == before + 2);
+        CHECK(ha_bridge_send_command(cmd, 3) == 0 && g_frames == before + 2);
+        cJSON_Delete(cmd);
+        cJSON *none = cJSON_Parse("{\"name\":\"x\",\"transport\":\"ha\"}");
+        CHECK(ha_bridge_send_command(none, 0) == HA_ERR_UNKNOWN);
+        cJSON_Delete(none);
+    }
+    CHECK(ha_bridge_catalog_has("light.living", "brightness_up") && !ha_bridge_catalog_has("light.living", "open"));
     char k[HA_KEY_MAX], a[HA_ACTION_MAX];
     CHECK(ha_bridge_parse_keycode("HA:media_player.tv:volume_up", k, sizeof(k), a, sizeof(a)));
     CHECK(strcmp(k, "media_player.tv") == 0 && strcmp(a, "volume_up") == 0);
@@ -336,7 +349,7 @@ int main(void) {
     g_ws_gen++;
     pthread_mutex_unlock(&g_ws_lock);
     CHECK(ha_bridge_send("light.living", "toggle", 1) == HA_ERR_OFFLINE);
-    CHECK(strcmp(ha_bridge_strerror(HA_ERR_OFFLINE), "Home Assistant is not connected") == 0);
+    CHECK(strcmp(ha_bridge_strerror(HA_ERR_OFFLINE), "Home Assistant not connected") == 0);
     CHECK(ha_bridge_http_code(HA_ERR_OFFLINE) == 503 && ha_bridge_http_code(HA_ERR_TIMEOUT) == 504);
     CHECK(ha_bridge_strerror(-6) == NULL && ha_bridge_http_code(0) == 0);
     printf("[+] no integration: error, catalog kept\n");
@@ -358,8 +371,44 @@ int main(void) {
     CHECK(set_catalog("[{\"key\":\"switch.lamp2\",\"name\":\"Lamp\"}]") == 1);
     CHECK(ha_bridge_merge_device(root) == 1);
     CHECK(find_cmd(dev, "Lamp 2: On"));
-    CHECK(strcmp(cJSON_GetObjectItem(find_cmd(dev, "Lamp 2: On"), "keyCode")->valuestring, "HA:switch.lamp2:turn_on") == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(find_cmd(dev, "Lamp 2: On"), "entityId")->valuestring, "switch.lamp2") == 0);
+    /* a name the user gave a command stays: the command is found by its entity and action */
+    cJSON *renamed = (cJSON *)find_cmd(dev, "Lamp 2: On");
+    cJSON_ReplaceItemInObject(renamed, "name", cJSON_CreateString("Desk lamp on"));
+    CHECK(ha_bridge_merge_device(root) == 0);
+    CHECK(find_cmd(dev, "Desk lamp on") && !find_cmd(dev, "Lamp 2: On"));
     printf("[+] commands only grow\n");
+
+    /* 10b. A combined device's "ha" commands follow the catalog too; its other commands do not */
+    {
+        cJSON *devs = cJSON_GetObjectItem(root, "devices");
+        cJSON *comb = cJSON_Parse("{\"id\":\"30\",\"name\":\"Living\",\"type\":\"Combined\",\"transports\":[\"ir\",\"ha\"],"
+                                  "\"commands\":[{\"name\":\"PowerToggle\",\"transport\":\"ir\",\"keyCode\":\"0000 006d\"},"
+                                  "{\"name\":\"Lights\",\"transport\":\"ha\",\"entityId\":\"switch.lamp2\",\"action\":\"toggle\"},"
+                                  "{\"name\":\"Old\",\"transport\":\"ha\",\"entityId\":\"light.gone\",\"action\":\"toggle\"}]}");
+        cJSON_AddItemToArray(devs, comb);
+        ha_bridge_merge_device(root);
+        CHECK(!cJSON_GetObjectItem(find_cmd(comb, "Lights"), "unavailable"));
+        CHECK(cJSON_IsTrue(cJSON_GetObjectItem(find_cmd(comb, "Old"), "unavailable")));
+        CHECK(!cJSON_GetObjectItem(find_cmd(comb, "PowerToggle"), "unavailable"));
+        CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(comb, "commands")) == 3);
+        cJSON_DeleteItemFromArray(devs, cJSON_GetArraySize(devs) - 1);
+    }
+    /* 10c. The first test build's device (type "homeassistant", keyCode "HA:...") is taken over:
+     * names kept, the commands in the transport's form */
+    {
+        cJSON *old = cJSON_Parse("{\"devices\":[{\"id\":\"10\",\"name\":\"Home Assistant\",\"type\":\"homeassistant\",\"commands\":["
+                                 "{\"name\":\"Old lamp: On\",\"keyCode\":\"HA:switch.lamp2:turn_on\",\"raw\":\"HA:switch.lamp2:turn_on\"}]}]}");
+        CHECK(ha_bridge_merge_device(old) == 1);
+        cJSON *od = cJSON_GetArrayItem(cJSON_GetObjectItem(old, "devices"), 0);
+        CHECK(strcmp(cJSON_GetObjectItem(od, "type")->valuestring, "HomeAssistant") == 0);
+        CHECK(strcmp(cJSON_GetObjectItem(od, "id")->valuestring, "10") == 0);
+        const cJSON *oc = find_cmd(od, "Old lamp: On");
+        CHECK(oc && strcmp(cJSON_GetObjectItem(oc, "entityId")->valuestring, "switch.lamp2") == 0);
+        CHECK(!cJSON_GetObjectItem(oc, "keyCode") && !find_cmd(od, "Lamp: On"));
+        cJSON_Delete(old);
+    }
+    printf("[+] combined devices and the first test build's device\n");
 
     /* 11. An empty catalog never creates the device; the saved file is read back */
     cJSON *empty = cJSON_Parse("{\"devices\":[]}");

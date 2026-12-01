@@ -2,6 +2,7 @@
 #include "hub_events.h"
 #include "orchestrator_queue.h"
 #include "hw_action.h"
+#include "ha_bridge.h"
 #include "cJSON.h"
 #include "config_store.h"
 #include "atomic_file.h"
@@ -647,7 +648,9 @@ static int execute_step(const orch_step_t *step) {
             rc = hold_press(step); /* hold_service() releases it */
         } else if (step->device_id[0] && step->command_name[0]) {
             rc = hw_device_command_send(step->device_id, step->command_name);
-            if (rc != 0 && (strncmp(step->command_name, "0000 ", 5) == 0 ||
+            /* a code given as the command (Pronto, a Harmony keycode); never a Home Assistant
+             * command that was not sent ("Fan: On" without an integration is not infrared) */
+            if (rc != 0 && !ha_bridge_http_code(rc) && (strncmp(step->command_name, "0000 ", 5) == 0 ||
                             step->command_name[0] == 'F' || step->command_name[0] == 'f')) {
                 rc = hw_ir_send_harmony_keycode(step->command_name, IR_PORT_ALL, 3);
             }
