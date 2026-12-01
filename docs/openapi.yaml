@@ -1215,7 +1215,7 @@ paths:
       tags:
         - Devices & Commands
       summary: Home Assistant entities exported by the integration
-      description: The catalog the ha-harmony-ng integration sent (ha_catalog over the WebSocket, API.md 3.11), with each action's command name on the device of type homeassistant. connected is true while the client that sent it is connected. User role allowed.
+      description: The catalog the ha-harmony-ng integration sent (ha_catalog over the WebSocket, API.md 3.11), with each action's command name on the device of type homeassistant. connected is true while the client that sent it is connected; deviceId is the Home Assistant device's id, kept with the catalog (null before the first one). User role allowed.
       responses:
         '200':
           description: The catalog
@@ -1225,6 +1225,7 @@ paths:
                 connected: true
                 count: 1
                 max: 64
+                deviceId: "10"
                 entities:
                   - key: light.living
                     domain: light
@@ -1338,7 +1339,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A combined device also: two commands of one name (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A combined device also: two commands of one name (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error). Also a change of the Home Assistant device''s type or transports, or another device given the type HomeAssistant (API.md 3.11)'
         '500':
           description: devices.json could not be written (ok false, with error)
 

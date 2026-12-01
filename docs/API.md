@@ -1285,14 +1285,25 @@ WebSocket it holds (`ha_catalog`, 10.7e), and the Hub sends their actions back o
   changed on the Hub stays), and never removes or renames them. Its icon is
   `custom_home_assistant.png`, a small custom icon compiled into the Hub and written to
   `custom_icons` once there are entities (served and sent to the remotes like an uploaded icon);
-  an icon the user picks stays. Deleting the device on the Hub is allowed; the next catalog
-  creates it again.
+  an icon the user picks stays.
+- The device is managed by the integration: `POST /api/device-save` (`/ir/device`) keeps its
+  type and transports (a request that changes them, or names a plugin, is refused with `400`), and
+  no other device can take the type `HomeAssistant`, nor can a second one be made by hand
+  (`400`). Its name, icon and settings, and its commands' names, can be changed. Its id is kept with
+  the catalog (`deviceId` in `config/ha_catalog.json` and in `GET /api/ha/catalog`): the Hub finds
+  the device by that id first, then by its type, and never makes a second one. Deleted on the Hub,
+  it comes back at the next catalog with the same id (a new one only when another device has
+  taken it), so key maps, screen buttons and activity steps that name it work again; commands
+  renamed on the Hub come back with their default names.
 - `ha` can also be one of the transports of a combined device (3.10): a "Living" device with the
-  TV's infrared commands and a `Living lights: Toggle` on `ha`. Its `ha` commands follow the
-  catalog like the Home Assistant device's (unavailable while their entity is not exported).
+  TV's infrared commands and a `Living lights: Toggle` on `ha`. The Home Assistant device itself is
+  never converted: a combined device adds Home Assistant commands, one exported entity action
+  each (the web UI's Devices Setup has a picker, "+ Home Assistant"), and its first one adds `ha`
+  to its `transports`. Its `ha` commands follow the catalog like the Home Assistant device's
+  (unavailable while their entity is not exported).
 - By hand: `POST /api/command-save` renames a command on `ha` (its entity and action stay), and
-  adds one to a combined device that lists `ha` when the request has `"transport": "ha"` and an
-  `entityId` and `action` the catalog exports. Anything else is refused with `400`: a code for an
+  adds one to a combined device when the request has `"transport": "ha"` and an `entityId` and
+  `action` the catalog exports (`ha` joins the device's `transports` when it was not there). Anything else is refused with `400`: a code for an
   `ha` command, a new command on the Home Assistant device, an `HA:` code on any device, and any
   `ha` command in `POST /api/commands-batch`. `POST /api/command-delete` removes a Home Assistant
   device's command only while it is unavailable (`409` otherwise: it would come back with the
@@ -1321,10 +1332,11 @@ WebSocket it holds (`ha_catalog`, 10.7e), and the Hub sends their actions back o
   -1101 and `failedSteps`), otherwise success, and the answer is only logged. A held key repeats only Dim ±, Speed ± and Vol ±; a release sends nothing.
 
 #### `GET /api/ha/catalog`
-The catalog, with each action's command name on the device. User role allowed.
+The catalog, with each action's command name on the device, and `deviceId`, the Home Assistant
+device's id (`null` before the first one). User role allowed.
 
 ```json
-{"connected": true, "count": 1, "max": 64, "entities": [
+{"connected": true, "count": 1, "max": 64, "deviceId": "10", "entities": [
   {"key": "light.living", "domain": "light", "name": "Living lights", "area": "Living",
    "actions": [{"id": "toggle", "command": "Living lights: Toggle"},
                {"id": "turn_on", "command": "Living lights: On"},
