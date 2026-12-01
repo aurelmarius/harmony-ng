@@ -116,6 +116,14 @@ def main():
               "one command per entity action", str(names))
         dev_id = str((dev or {}).get("id"))
 
+        # its icon: compiled into the Hub, written with the first entities, served like an upload
+        check((dev or {}).get("icon") == "custom_home_assistant.png", "the device has the Home Assistant icon",
+              str((dev or {}).get("icon")))
+        st, body = hub.http_get("/assets/icons/custom_home_assistant.png")
+        check(st == 200, "the icon is served under /assets/icons", str(st))
+        check(os.path.isfile(os.path.join(hub.data_dir, "custom_icons", "custom_home_assistant.png")),
+              "the icon is in custom_icons, where hub_rf finds it for the remotes")
+
         # 3. an HTTP send waits for the answer
         ha.drain()
         job = post_async(hub, {"deviceId": dev_id, "command": "Living lights: Toggle"})
