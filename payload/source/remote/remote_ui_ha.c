@@ -66,6 +66,7 @@ static struct {
     int hold_key;
     bool hold_touch;
     uint8_t hold_action;
+    int hold_x, hold_y, hold_w, hold_h; /* the held button: a finger that leaves it stops the repeats */
     uint64_t hold_next_ms;
     bool hold_repeated;           /* a touch hold sent repeats: its release sends nothing more */
 } s_ui;
@@ -560,7 +561,10 @@ void ui_ha_tick(uint64_t now) {
             s_ui.result_ms = 0;
             g_screen_dirty = true;
         }
-        bool held = s_ui.hold_key ? remote_hard_key_down(s_ui.hold_key) : s_ui.hold_touch && g_touch_is_down;
+        bool held = s_ui.hold_key ? remote_hard_key_down(s_ui.hold_key)
+                                  : s_ui.hold_touch && g_touch_is_down && g_touch_cur_x >= s_ui.hold_x &&
+                                    g_touch_cur_x < s_ui.hold_x + s_ui.hold_w && g_touch_cur_y >= s_ui.hold_y &&
+                                    g_touch_cur_y < s_ui.hold_y + s_ui.hold_h;
         if ((s_ui.hold_key || s_ui.hold_touch) && !held) {
             s_ui.hold_key = 0;
             s_ui.hold_touch = false;
@@ -570,8 +574,8 @@ void ui_ha_tick(uint64_t now) {
             s_ui.hold_next_ms = now + HA_HOLD_REPEAT_MS;
         }
         /* a finger resting on a repeating button starts the hold (the tap comes at the release) */
-        if (!s_ui.hold_key && !s_ui.hold_touch && g_touch_is_down && s_ui.level == HA_ACTIONS &&
-            ms_since(now, g_touch_down_ms) >= HA_HOLD_START_MS) {
+        if (!s_ui.hold_key && !s_ui.hold_touch && g_touch_is_down && !g_touch_need_down_latch &&
+            s_ui.level == HA_ACTIONS && ms_since(now, g_touch_down_ms) >= HA_HOLD_START_MS) {
             ha_cell_t cells[HA_MAX_CELLS];
             int n = action_cells(s_ui.domain, cells);
             for (int i = 0; i < n; i++) {
@@ -581,6 +585,10 @@ void ui_ha_tick(uint64_t now) {
                     s_ui.sel = i;
                     s_ui.hold_touch = true;
                     s_ui.hold_action = c->act;
+                    s_ui.hold_x = c->x;
+                    s_ui.hold_y = c->y;
+                    s_ui.hold_w = c->w;
+                    s_ui.hold_h = c->h;
                     s_ui.reqno = (uint8_t)(s_ui.reqno + 1);
                     send_locked(c->act, true);
                     s_ui.hold_repeated = true;

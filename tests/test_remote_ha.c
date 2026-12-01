@@ -210,8 +210,8 @@ int main(void) {
     /* a finger held on Dim +: repeats after the hold delay, nothing more at the release */
     int dim_y = UI_CONTENT_Y + 62 + 58 + 8 + 42 + 8 + 10;
     drain(s, 64);
-    g_touch_down_x = 180;
-    g_touch_down_y = dim_y;
+    g_touch_down_x = g_touch_cur_x = 180;
+    g_touch_down_y = g_touch_cur_y = dim_y;
     g_touch_is_down = true;
     uint64_t now = get_monotonic_ms();
     g_touch_down_ms = now;
@@ -222,16 +222,19 @@ int main(void) {
     n = drain(s, 64);
     CHECK(count_type(s, n, RF_MSG_HA_ACTION) == 2 && s[0].p[1] == RF_HA_ACT_BRIGHTNESS_UP && (s[0].p[4] & RF_HA_REPEAT),
           "held: Dim + sent again, marked as held (%d)", count_type(s, n, RF_MSG_HA_ACTION));
-    g_touch_is_down = false;
+    g_touch_cur_y = dim_y + 60; /* the finger slides off the button: no more repeats */
     ui_ha_tick(now + 1300);
+    CHECK(drain(s, 64) == 0, "a finger that leaves the button stops the repeats");
+    g_touch_is_down = false;
+    ui_ha_tick(now + 1700);
     handle_screen_touch_tap(180, dim_y);
     n = drain(s, 64);
     CHECK(count_type(s, n, RF_MSG_HA_ACTION) == 0, "the release sends nothing more");
 
     /* a finger held on Toggle: once, at the release */
     int toggle_y = UI_CONTENT_Y + 62 + 20;
-    g_touch_down_x = 120;
-    g_touch_down_y = toggle_y;
+    g_touch_down_x = g_touch_cur_x = 120;
+    g_touch_down_y = g_touch_cur_y = toggle_y;
     g_touch_is_down = true;
     now = get_monotonic_ms();
     g_touch_down_ms = now;
