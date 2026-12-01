@@ -126,8 +126,18 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
             raw: rawStr
           };
           if (isCombined) cmdObj.transport = c.transport || (dev.transports || ['ir'])[0];
+          /* Home Assistant ("ha" transport, API.md 3.11): an entity and an action, no code */
+          const isHaCmd = String(dev.type || '') === 'HomeAssistant' || c.transport === 'ha';
+          if (isHaCmd) {
+            cmdObj.transport = 'ha';
+            cmdObj.entityId = c.entityId || '';
+            cmdObj.action = c.action || '';
+            if (c.unavailable) cmdObj.unavailable = true;
+          }
           const cmdNet = isCombined ? (cmdObj.transport === 'http' || cmdObj.transport === 'tcp') : isNet;
-          if (cmdNet) {
+          if (isHaCmd) {
+            /* no infrared fields */
+          } else if (cmdNet) {
             for (const k of ['httpMethod', 'httpPath', 'httpBody', 'httpContentType', 'httpHeaders', 'tcpPayload', 'tcpFormat']) {
               if (c[k] !== undefined) cmdObj[k] = c[k];
             }
