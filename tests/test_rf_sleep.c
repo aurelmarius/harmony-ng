@@ -145,8 +145,8 @@ int main(void) {
     CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_SLEEP_REQUEST passes the frame check");
     raw[3] = RF_MSG_SLEEP_STATUS;
     CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_SLEEP_STATUS passes the frame check");
-    raw[3] = RF_MSG_SLEEP_STATUS + 1;
-    CHECK(!rf_is_valid_frame(raw, 30), "the next message type does not");
+    raw[3] = RF_MSG_HA_RESULT + 1; /* the last type is now the Home Assistant answer (rf_ha.c) */
+    CHECK(!rf_is_valid_frame(raw, 30), "the type after the last one does not");
 
     reset(200, "{\"active\":false,\"activity\":null}");
     CHECK(request(RF_SLEEP_QUERY) == 1, "a state request is answered once");

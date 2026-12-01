@@ -205,6 +205,13 @@ static void test_table(void) {
     }
     CHECK(bad == 0, "action ids and codes round-trip");
     CHECK(strcmp(RF_HA_CATALOG_FILE, HA_CATALOG_FILE) == 0, "hub_rf reads the daemon's catalog file");
+    uint8_t raw[32] = {0x12, 0x01, 0x40, 0};
+    int valid = 1;
+    for (uint8_t t = RF_MSG_HA_ENTITY_CHUNK; t <= RF_MSG_HA_RESULT; t++) {
+        raw[3] = t;
+        valid &= rf_is_valid_frame(raw, 30);
+    }
+    CHECK(valid, "RF_MSG_HA_* pass the frame check (else the remote and hub_rf drop them)");
 }
 
 static rf_frame_t action_frame(uint8_t slot, uint8_t idx, uint8_t act, uint16_t tag, uint8_t flags, uint8_t reqno) {
