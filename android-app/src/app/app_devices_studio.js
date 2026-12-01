@@ -316,7 +316,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
           ? Object.entries(dev.config).map(([k, v]) => `${k}: ${secretKeys.has(k) ? '••••' : v}`).join(', ') : '';
         detailsEl.textContent = tf('studio_plugin_details_line', { plugin: pluginId, config: cfgSummary ? ' • (' + cfgSummary + ')' : '', name: dev.name || dev.id });
       } else {
-        detailsEl.textContent = tf('studio_device_details_line', { type: dev.type || t('device_type_appliance'), brand: dev.manufacturer || t('unknown'), model: dev.model || t('unknown') });
+        /* a combined device's own type (Combined), not the one of the transport picked in the studio */
+        detailsEl.textContent = tf('studio_device_details_line', { type: (dev.combined || dev).type || t('device_type_appliance'), brand: dev.manufacturer || t('unknown'), model: dev.model || t('unknown') });
       }
     }
     if (countEl) countEl.textContent = (dev.commands || []).length;
