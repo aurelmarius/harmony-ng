@@ -35,7 +35,7 @@ extern "C" {
 #define HA_DEVICE_TYPE "homeassistant"
 #define HA_DEVICE_NAME "Home Assistant"
 /* The device's icon: a custom icon compiled into hub_daemon (ha_icon_png.h), written to
- * HA_ICON_DIR at start as HA_DEVICE_ICON, so the web UI shows it and hub_rf sends it to the remotes
+ * HA_ICON_DIR as HA_DEVICE_ICON once the catalog has entities, so the web UI shows it and hub_rf sends it to the remotes
  * like an uploaded icon. Without an icon the remote guessed a TV. */
 #define HA_DEVICE_ICON "custom_home_assistant.png"
 /* The stock icon a first test build gave the device: replaced by HA_DEVICE_ICON like a missing one */

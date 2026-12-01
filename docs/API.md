@@ -1093,7 +1093,8 @@ WebSocket it holds (`ha_catalog`, 10.7e), and the Hub sends their actions back o
   catalog wins.
 - One device of type `homeassistant`, named **Home Assistant**, is created with the first
   catalog. Its icon is `custom_home_assistant.png`, a small custom icon compiled into the Hub and
-  written to `custom_icons` at start (sent to the remotes like an uploaded icon); an icon the user
+  written to `custom_icons` once there are entities (served and sent to the remotes like an
+  uploaded icon); an icon the user
   picks stays. Its commands are the entities' actions, named `<entity name>: <action>`
   (`Living lights: Toggle`), keyCode `HA:<entity_id>:<action>`: they work wherever a device
   command does (keys, screen buttons, activity steps, `POST /api/ir-send`, `send_command`).

@@ -11,7 +11,6 @@
 #include "orchestrator.h"
 #include "hw_action.h"
 #include "ha_bridge.h"
-#include "icon_pack.h"
 #include "cJSON.h"
 
 #include <stdio.h>
@@ -200,6 +199,11 @@ static int ha_ws_alive(int fd, unsigned int gen) {
 
 /* The "homeassistant" device follows the catalog; a save only when something changed */
 static void ha_catalog_changed(void) {
+    /* The device's icon sits with the uploaded ones in HA_ICON_DIR: http_server serves it as
+     * /assets/icons/<name> and hub_rf sends it to the remotes. Only once there are entities: a Hub
+     * that never sees Home Assistant keeps its 128 icon places. */
+    ha_entity_t first;
+    if (ha_bridge_catalog_copy(&first, 1) > 0) ha_bridge_write_icon(HA_ICON_DIR);
     config_store_lock();
     cJSON *root = config_store_devices_copy();
     if (root && ha_bridge_merge_device(root)) {
@@ -211,15 +215,11 @@ static void ha_catalog_changed(void) {
 }
 
 void hub_ws_ha_init(void) {
-    /* The device's icon: uploaded icons live in HA_ICON_DIR (hub_rf sends them to the remotes);
-     * the web UI reads /assets/icons, served from the two web roots */
-    if (ha_bridge_write_icon(HA_ICON_DIR) == 0) {
-        ha_bridge_write_icon("/cache/www/assets/icons");
-        ha_bridge_write_icon(HARMONY_TMP_WWW "/assets/icons");
-    }
     ha_bridge_hooks_t hooks = { ha_ws_send, ha_ws_alive, ha_catalog_changed };
     ha_bridge_set_hooks(&hooks);
     ha_bridge_set_main_thread();
     int n = ha_bridge_load();
     if (n > 0) printf("[+] HA: %d Home Assistant entities in the saved catalog\n", n);
+    /* the device's icon back after a deletion (an uploaded icon's place, see below) */
+    if (n > 0) ha_bridge_write_icon(HA_ICON_DIR);
 }
