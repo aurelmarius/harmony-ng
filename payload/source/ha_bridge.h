@@ -33,6 +33,9 @@ extern "C" {
 #define HA_CATALOG_FILE "/data/harmony/config/ha_catalog.json"
 #endif
 #define HA_CATALOG_MAX 64
+/* Refusals of a by-hand change of the Home Assistant device (http_api_devices.c) */
+#define HA_MANAGED_MSG "The Home Assistant device is managed by the Home Assistant integration: its type and transports cannot be changed (its name, icon and command names can)"
+#define HA_CREATED_MSG "The Home Assistant device is created by the Home Assistant integration: no other device can take its type (a combined device adds Home Assistant commands instead)"
 /* The device type; the first test build wrote "homeassistant" (any case is the same type) */
 #define HA_DEVICE_TYPE "HomeAssistant"
 #define HA_DEVICE_NAME "Home Assistant"
@@ -114,6 +117,8 @@ int ha_bridge_set_catalog(const cJSON *entities, int fd, unsigned int gen, char 
 cJSON *ha_bridge_catalog_json(void);
 /* A copy of the catalog: up to max entities into out; returns the count */
 int ha_bridge_catalog_copy(ha_entity_t *out, int max);
+/* The Home Assistant device's id as recorded with the catalog ("" before the first device) */
+void ha_bridge_device_id(char *out, size_t out_len);
 /* 1 while the client that sent the catalog is connected */
 int ha_bridge_connected(void);
 /* 1 when client fd of generation gen is the one that sent the catalog */
@@ -146,9 +151,11 @@ int ha_bridge_parse_keycode(const char *keycode, char *key, size_t key_len, char
 int ha_bridge_result(const cJSON *req);
 
 /*
- * Brings the "HomeAssistant" device of a devices.json tree in step with the catalog: created
- * (id: the next free number, name HA_DEVICE_NAME) when the catalog has entities and there is
- * none; one command per entity action ({"name", "transport": "ha", "entityId", "action"}),
+ * Brings the "HomeAssistant" device of a devices.json tree in step with the catalog. It is found
+ * by the id recorded with the catalog, then by its type (never a second one); created when the
+ * catalog has entities and there is none (a device deleted on the Hub), with the recorded id
+ * while no other device has it (else the next free number; the id is recorded), name
+ * HA_DEVICE_NAME; one command per entity action ({"name", "transport": "ha", "entityId", "action"}),
  * added when missing and found by its entity and action, so a name the user changed stays.
  * Every command on the "ha" transport (this device's and a combined device's) whose entity left
  * the catalog stays, with "unavailable": true, so no binding breaks silently. Commands are never

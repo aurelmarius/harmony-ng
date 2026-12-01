@@ -101,6 +101,9 @@ static ha_entity_t g_catalog[HA_CATALOG_MAX];
 static int g_count;
 static int g_owner_fd = -1;
 static unsigned int g_owner_gen;
+/* The Home Assistant device's id, kept with the catalog: a device deleted on the Hub comes back
+ * with the same id, so key maps, screen buttons and activity steps that name it work again */
+static char g_device_id[32];
 static ha_bridge_hooks_t g_hooks;
 static char g_path[256] = HA_CATALOG_FILE;
 static unsigned int g_timeout_ms = HA_COMMAND_TIMEOUT_MS;
@@ -272,6 +275,20 @@ static cJSON *entities_json(const ha_entity_t *list, int count, int with_actions
 /* ------------------------------------------------------------------------------------------ */
 /* Catalog */
 
+/* Writes the catalog file: the entities and the device's id. Takes copies, holds no lock. */
+static void write_catalog_file(const char *path, const ha_entity_t *list, int n, const char *device_id) {
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "version", 1);
+    if (device_id && device_id[0]) cJSON_AddStringToObject(root, "deviceId", device_id);
+    cJSON_AddItemToObject(root, "entities", entities_json(list, n, 0));
+    char *txt = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!txt || atomic_file_write_str(path, txt) != 0) {
+        fprintf(stderr, "[!] HA: could not write %s (the catalog stays in RAM)\n", path);
+    }
+    free(txt);
+}
+
 int ha_bridge_load(void) {
     char path[256];
     pthread_mutex_lock(&g_lock);
@@ -290,6 +307,9 @@ int ha_bridge_load(void) {
     static ha_entity_t tmp[HA_CATALOG_MAX];
     char err[128];
     int n = root ? parse_entities(cJSON_GetObjectItemCaseSensitive(root, "entities"), tmp, err, sizeof(err)) : -1;
+    const char *did = root ? json_text(root, "deviceId") : NULL;
+    char dev_id[sizeof(g_device_id)] = {0};
+    if (did && strlen(did) < sizeof(dev_id)) snprintf(dev_id, sizeof(dev_id), "%s", did);
     cJSON_Delete(root);
     if (n < 0) {
         fprintf(stderr, "[!] HA: %s ignored (not a valid catalog)\n", path);
@@ -298,6 +318,7 @@ int ha_bridge_load(void) {
     pthread_mutex_lock(&g_lock);
     memcpy(g_catalog, tmp, sizeof(ha_entity_t) * (size_t)n);
     g_count = n;
+    snprintf(g_device_id, sizeof(g_device_id), "%s", dev_id);
     pthread_mutex_unlock(&g_lock);
     return n;
 }
@@ -322,27 +343,41 @@ int ha_bridge_set_catalog(const cJSON *entities, int fd, unsigned int gen, char 
     g_count = n;
     g_owner_fd = fd;
     g_owner_gen = gen;
-    char path[256];
+    char path[256], dev_id[sizeof(g_device_id)];
     snprintf(path, sizeof(path), "%s", g_path);
+    snprintf(dev_id, sizeof(dev_id), "%s", g_device_id);
     void (*changed)(void) = g_hooks.catalog_changed;
     pthread_mutex_unlock(&g_lock);
 
-    if (!same) {
-        cJSON *root = cJSON_CreateObject();
-        cJSON_AddNumberToObject(root, "version", 1);
-        cJSON_AddItemToObject(root, "entities", entities_json(tmp, n, 0));
-        char *txt = cJSON_PrintUnformatted(root);
-        cJSON_Delete(root);
-        if (!txt || atomic_file_write_str(path, txt) != 0) {
-            fprintf(stderr, "[!] HA: could not write %s (the catalog stays in RAM)\n", path);
-        }
-        free(txt);
-    }
+    if (!same) write_catalog_file(path, tmp, n, dev_id);
     pthread_mutex_unlock(&s_set_lock);
     printf("[+] HA: catalog of %d entities from the integration%s\n", n, same ? " (unchanged)" : "");
     /* also when unchanged: a device deleted on the Hub comes back with the next catalog */
     if (changed) changed();
     return n;
+}
+
+void ha_bridge_device_id(char *out, size_t out_len) {
+    pthread_mutex_lock(&g_lock);
+    snprintf(out, out_len, "%s", g_device_id);
+    pthread_mutex_unlock(&g_lock);
+}
+
+/* A new id for the device: kept with the catalog (and written) when it changed */
+static void remember_device_id(const char *id) {
+    static ha_entity_t list[HA_CATALOG_MAX];
+    pthread_mutex_lock(&g_lock);
+    if (strcmp(g_device_id, id) == 0) {
+        pthread_mutex_unlock(&g_lock);
+        return;
+    }
+    snprintf(g_device_id, sizeof(g_device_id), "%s", id);
+    int n = g_count;
+    memcpy(list, g_catalog, sizeof(ha_entity_t) * (size_t)n);
+    char path[256];
+    snprintf(path, sizeof(path), "%s", g_path);
+    pthread_mutex_unlock(&g_lock);
+    write_catalog_file(path, list, n, id);
 }
 
 int ha_bridge_catalog_copy(ha_entity_t *out, int max) {
@@ -390,6 +425,10 @@ cJSON *ha_bridge_catalog_json(void) {
     cJSON_AddBoolToObject(root, "connected", ha_bridge_connected());
     cJSON_AddNumberToObject(root, "count", n);
     cJSON_AddNumberToObject(root, "max", HA_CATALOG_MAX);
+    char did[sizeof(g_device_id)];
+    ha_bridge_device_id(did, sizeof(did));
+    if (did[0]) cJSON_AddStringToObject(root, "deviceId", did);
+    else cJSON_AddNullToObject(root, "deviceId");
     cJSON_AddItemToObject(root, "entities", entities_json(copy, n, 1));
     pthread_mutex_unlock(&s_copy_lock);
     return root;
@@ -615,6 +654,14 @@ static int command_name_taken(const cJSON *cmds, const char *name) {
     return 0;
 }
 
+/* A device's id as text (a number or a string in devices.json) */
+static void device_id_of(const cJSON *d, char *out, size_t out_len) {
+    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(d, "id");
+    if (cJSON_IsNumber(jid)) snprintf(out, out_len, "%ld", (long)jid->valuedouble);
+    else if (cJSON_IsString(jid) && jid->valuestring) snprintf(out, out_len, "%s", jid->valuestring);
+    else if (out_len) out[0] = '\0';
+}
+
 /* The next free numeric device id, as text */
 static void next_device_id(const cJSON *devs, char *out, size_t out_len) {
     long max = 0;
@@ -661,17 +708,32 @@ int ha_bridge_merge_device(cJSON *devices_root) {
     pthread_mutex_lock(&s_merge_lock);
     int n = ha_bridge_catalog_copy(cat, HA_CATALOG_MAX);
     int changed = 0;
+    /* the device by its recorded id first, then by its type: never a second one */
+    char want_id[sizeof(g_device_id)];
+    ha_bridge_device_id(want_id, sizeof(want_id));
     cJSON *dev = NULL;
     cJSON *d = NULL;
+    int want_taken = 0;
     cJSON_ArrayForEach(d, devs) {
+        char did[32];
+        device_id_of(d, did, sizeof(did));
+        if (want_id[0] && strcmp(did, want_id) == 0) {
+            if (is_ha_device(d)) dev = d;
+            else want_taken = 1; /* another device has the id now: the device gets a new one */
+            break;
+        }
+    }
+    cJSON_ArrayForEach(d, (dev ? NULL : devs)) {
         if (is_ha_device(d)) {
             dev = d;
             break;
         }
     }
     if (!dev && n > 0) {
+        /* deleted on the Hub: back with the id it had, so the bindings that name it work again */
         char id[32];
-        next_device_id(devs, id, sizeof(id));
+        if (want_id[0] && !want_taken) snprintf(id, sizeof(id), "%s", want_id);
+        else next_device_id(devs, id, sizeof(id));
         dev = cJSON_CreateObject();
         cJSON_AddStringToObject(dev, "id", id);
         cJSON_AddStringToObject(dev, "name", HA_DEVICE_NAME);
@@ -688,6 +750,9 @@ int ha_bridge_merge_device(cJSON *devices_root) {
         printf("[+] HA: device \"%s\" (id %s) created\n", HA_DEVICE_NAME, id);
     }
     if (dev) {
+        char did[32];
+        device_id_of(dev, did, sizeof(did));
+        remember_device_id(did);
         /* the type's own spelling (the first test build wrote "homeassistant") */
         set_text(dev, "type", HA_DEVICE_TYPE, &changed);
         /* the icon only when the device has none: one picked in the web UI stays */

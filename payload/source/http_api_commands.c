@@ -273,6 +273,20 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                 int is_plugin_cmd = dev_is_plugin || (strncmp(raw_data, "PLUGIN:", 7) == 0 || strncmp(raw_data, "plugin:", 7) == 0);
                                 /* combined device: the command's own transport decides */
                                 int cmd_tr = 0;
+                                /* a combined device's first Home Assistant command (an exported entity
+                                 * and action): "ha" joins its transports, as the web UI's picker expects */
+                                if (device_is_combined(dev_item) && !cmd_match && !raw_data[0] &&
+                                    device_transport_bit(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "transport"))) == DEV_TR_HA &&
+                                    !(device_transports(dev_item, NULL) & DEV_TR_HA) &&
+                                    ha_bridge_catalog_has(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "entityId")),
+                                                          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "action")))) {
+                                    cJSON *trs = cJSON_GetObjectItemCaseSensitive(dev_item, "transports");
+                                    if (!cJSON_IsArray(trs)) {
+                                        cJSON_DeleteItemFromObjectCaseSensitive(dev_item, "transports");
+                                        trs = cJSON_AddArrayToObject(dev_item, "transports");
+                                    }
+                                    cJSON_AddItemToArray(trs, cJSON_CreateString("ha"));
+                                }
                                 if (device_is_combined(dev_item)) {
                                     cmd_tr = combined_cmd_transport(dev_item, p, cmd_match, raw_data);
                                     if (cmd_tr < 0) {

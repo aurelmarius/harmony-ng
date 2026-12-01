@@ -482,6 +482,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const editIcn = document.getElementById('editDevIcon');
     if (editName) editName.value = dev.name || '';
     if (editType) {
+      /* the Home Assistant device's type is the integration's: not shown, the Hub refuses a change */
+      if (editType.parentElement) editType.parentElement.style.display = dev.type === 'HomeAssistant' ? 'none' : '';
       editType.disabled = true;
       editType.title = t('plg_type_locked');
       if (dev.combined) {
@@ -1510,7 +1512,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     this.studioTransports = this.studioTransports || {};
     const list = dev.transports && dev.transports.length ? dev.transports : ['ir'];
     const picked = this.studioTransports[String(dev.id)];
-    const tr = list.includes(transport) ? transport : (list.includes(picked) ? picked : list[0]);
+    /* "ha" opens the Home Assistant picker before the device lists it: its first command adds it */
+    const usable = x => list.includes(x) || x === 'ha';
+    const tr = usable(transport) ? transport : (usable(picked) ? picked : list[0]);
     const types = { ir: 'IR', bt: 'BT', http: 'HTTP', tcp: 'TCP', mqtt: 'MQTT', plugin: dev.plugin ? `plugin:${dev.plugin}` : 'IR', ha: 'HomeAssistant' };
     const conn = (tr === 'http' || tr === 'tcp') && dev[tr] ? dev[tr] : {};
     return {
@@ -1540,9 +1544,12 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (row) row.style.display = combined ? 'flex' : 'none';
     const btns = document.getElementById('combinedTransportBtns');
     if (btns && combined) {
-      btns.innerHTML = (fullDev.transports || []).map(tr =>
+      const trs = fullDev.transports || [];
+      btns.innerHTML = trs.map(tr =>
         `<button type="button" class="btn btn-xs ${tr === view.transport ? 'btn-primary' : 'btn-ghost'} btn-combined-tr" data-tr="${escapeHtml(tr)}">${escapeHtml(this.transportLabel(tr, fullDev))}</button>`
-      ).join('');
+      ).join('') + (trs.includes('ha') ? '' :
+        /* Home Assistant commands come from the integration's exported entities: the picker adds them */
+        `<button type="button" class="btn btn-xs ${view.transport === 'ha' ? 'btn-primary' : 'btn-ghost'} btn-combined-tr" data-tr="ha">+ ${escapeHtml(this.transportLabel('ha', fullDev))}</button>`);
       btns.querySelectorAll('.btn-combined-tr').forEach(b => b.addEventListener('click', () => {
         this.studioTransports[String(fullDev.id)] = b.getAttribute('data-tr');
         this.updateStudioDeviceView();
@@ -1551,7 +1558,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const box = document.getElementById('devTransportsBox');
     if (box) box.style.display = combined ? 'block' : 'none';
     const conv = document.getElementById('devConvertCombinedBox');
-    if (conv) conv.style.display = combined ? 'none' : 'block';
+    /* the Home Assistant device is managed by the integration: never converted; a combined device
+       adds its Home Assistant commands instead */
+    if (conv) conv.style.display = (combined || fullDev.type === 'HomeAssistant') ? 'none' : 'block';
     if (combined) {
       document.querySelectorAll('.edit-tr-chk').forEach(chk => { chk.checked = (fullDev.transports || []).includes(chk.value); });
       this.fillPluginPick('editDevPluginPick', fullDev.plugin, false);

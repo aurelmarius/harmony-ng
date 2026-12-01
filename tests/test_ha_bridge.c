@@ -245,6 +245,65 @@ int main(void) {
     CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, "light") == 0);
     printf("[+] device created with its commands\n");
 
+    /* 5b. A stable id: recorded with the catalog; a deleted device comes back with it */
+    {
+        char did[32];
+        ha_bridge_device_id(did, sizeof(did));
+        CHECK(strcmp(did, "13") == 0);
+        cJSON *saved = NULL;
+        {
+            FILE *f = fopen(path, "r");
+            char buf[8192];
+            size_t len = f ? fread(buf, 1, sizeof(buf) - 1, f) : 0;
+            if (f) fclose(f);
+            buf[len] = '\0';
+            saved = cJSON_Parse(buf);
+        }
+        CHECK(saved && strcmp(cJSON_GetObjectItem(saved, "deviceId")->valuestring, "13") == 0);
+        cJSON_Delete(saved);
+        cJSON *devs = cJSON_GetObjectItem(root, "devices");
+        cJSON *copy = cJSON_Duplicate(find_ha_device(root), 1);
+        cJSON_DeleteItemFromArray(devs, 2); /* deleted on the Hub */
+        cJSON_AddItemToArray(devs, cJSON_Parse("{\"id\":\"14\",\"name\":\"Lamp IR\",\"type\":\"IR\",\"commands\":[]}"));
+        CHECK(ha_bridge_merge_device(root) == 1);
+        const cJSON *back = find_ha_device(root);
+        CHECK(back && strcmp(cJSON_GetObjectItem(back, "id")->valuestring, "13") == 0);
+        CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(back, "commands")) == 16);
+        /* the id taken by another device meanwhile: the next free one, recorded */
+        int idx = 0;
+        cJSON *it = NULL;
+        cJSON_ArrayForEach(it, devs) { if (it == back) break; idx++; }
+        cJSON_DeleteItemFromArray(devs, idx);
+        cJSON_AddItemToArray(devs, cJSON_Parse("{\"id\":\"13\",\"name\":\"Fan IR\",\"type\":\"IR\",\"commands\":[]}"));
+        CHECK(ha_bridge_merge_device(root) == 1);
+        back = find_ha_device(root);
+        CHECK(back && strcmp(cJSON_GetObjectItem(back, "id")->valuestring, "15") == 0);
+        ha_bridge_device_id(did, sizeof(did));
+        CHECK(strcmp(did, "15") == 0);
+        CHECK(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(devs, 3), "type")->valuestring, "IR") == 0);
+        /* two Home Assistant devices (an old copy): the recorded one is used, none is added */
+        cJSON_ReplaceItemInObject(copy, "id", cJSON_CreateString("20"));
+        cJSON_InsertItemInArray(devs, 0, copy);
+        int before_n = cJSON_GetArraySize(devs);
+        ha_bridge_merge_device(root);
+        CHECK(cJSON_GetArraySize(devs) == before_n);
+        ha_bridge_device_id(did, sizeof(did));
+        CHECK(strcmp(did, "15") == 0);
+        /* back to the earlier tree for the tests below: one Home Assistant device, id 13 */
+        cJSON *keep = cJSON_Duplicate(back, 1);
+        cJSON_Delete(root);
+        root = cJSON_Parse("{\"devices\":[{\"id\":\"5\",\"name\":\"TV\",\"type\":\"IR\",\"commands\":[]},"
+                           "{\"id\":12,\"name\":\"AVR\",\"commands\":[]}]}");
+        cJSON_AddItemToArray(cJSON_GetObjectItem(root, "devices"), keep);
+        cJSON *h = (cJSON *)find_ha_device(root);
+        cJSON_ReplaceItemInObject(h, "id", cJSON_CreateString("13"));
+        CHECK(ha_bridge_merge_device(root) == 0); /* found by type, in step */
+        ha_bridge_device_id(did, sizeof(did));
+        CHECK(strcmp(did, "13") == 0);
+        dev = find_ha_device(root);
+    }
+    printf("[+] stable device id\n");
+
     /* the icon's file: written once, a PNG, left alone when it is already there */
     {
         char dir[] = "/tmp/test_ha_icon_XXXXXX";

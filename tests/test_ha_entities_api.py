@@ -16,7 +16,11 @@ commands are on their own transport, "ha" ({"transport": "ha", "entityId", "acti
     code, a new command, an import or the deletion of an exported command is refused; a command
     whose entity left the export can be deleted.
  6. A combined device lists "ha" and adds a command for an exported entity and action; it is sent
-    to the integration like the Home Assistant device's own.
+    to the integration like the Home Assistant device's own. A combined device without "ha" gets
+    it with its first Home Assistant command.
+ 7. The Home Assistant device is managed by the integration: its type and transports cannot be
+    changed and no other device takes its type (400); its name can. Deleted on the Hub, it comes
+    back with the same id at the next catalog (recorded in ha_catalog.json), never as a second one.
 """
 
 import json
@@ -32,6 +36,7 @@ PORT = 9351
 failed = 0
 HA_ID = "50"
 COMBINED_ID = "51"
+COMBINED_IR_ID = "52"
 
 ENTITIES = [
     {"key": "light.living", "domain": "light", "name": "Living lights", "area": "Living"},
@@ -51,6 +56,10 @@ COMBINED = {
     "commands": [{"name": "PowerToggle", "transport": "ir",
                   "keyCode": "0000 006D 0000 0022 0156 00AB 0016 0015 0016 0015"}],
 }
+COMBINED_IR = {
+    "id": COMBINED_IR_ID, "name": "Bedroom", "type": "Combined", "transports": ["ir"], "controlPort": 7,
+    "commands": [{"name": "PowerToggle", "transport": "ir", "keyCode": "0000 006D 0000 0022 0156 00AB 0016 0015"}],
+}
 ACTIVITY = {"id": "90", "name": "HA test", "type": "Custom", "order": 9,
             "startSequence": [{"type": "Command", "command": "Living lights: Toggle", "deviceId": HA_ID}],
             "stopSequence": []}
@@ -68,8 +77,8 @@ def check(cond, name, detail=""):
 def config_files():
     with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
         devices = json.load(f)
-    devices["devices"] = [d for d in devices["devices"] if str(d.get("id")) not in (HA_ID, COMBINED_ID)]
-    devices["devices"] += [OLD_DEVICE, COMBINED]
+    devices["devices"] = [d for d in devices["devices"] if str(d.get("id")) not in (HA_ID, COMBINED_ID, COMBINED_IR_ID)]
+    devices["devices"] += [OLD_DEVICE, COMBINED, COMBINED_IR]
     with open(os.path.join(SAMPLE_CONFIG, "activities.json")) as f:
         activities = json.load(f)
     activities["activities"].append(ACTIVITY)
@@ -277,6 +286,48 @@ def main():
         job["thread"].join()
         check(ev and ev.get("key") == "light.living" and job.get("st") == 200,
               "the combined device's ha command goes to the integration", str((ev, job)))
+
+        st, r = hub.http_post("/api/command-save", {"deviceId": COMBINED_IR_ID, "name": "Bedroom light", "transport": "ha",
+                                                    "entityId": "light.living", "action": "turn_on"})
+        comb_ir = device(hub, COMBINED_IR_ID)
+        check(st == 200 and (comb_ir or {}).get("transports") == ["ir", "ha"]
+              and (command(comb_ir, "Bedroom light") or {}).get("entityId") == "light.living",
+              "a combined device without ha gets it with its first Home Assistant command", str((st, r, comb_ir)))
+
+        # 7. the managed device
+        for body, name in (({"deviceId": HA_ID, "type": "IR"}, "its type cannot change"),
+                           ({"deviceId": HA_ID, "type": "Combined", "transports": ["ir", "ha"]}, "it cannot become combined"),
+                           ({"deviceId": "1", "type": "HomeAssistant"}, "another device cannot take its type"),
+                           ({"name": "Second", "type": "HomeAssistant"}, "a second one cannot be made")):
+            st, r = hub.http_post("/api/device-save", body)
+            check(st == 400 and "Home Assistant integration" in str(r.get("error")), name + ": 400", str((st, r)))
+        check(device(hub, HA_ID).get("type") == "HomeAssistant" and device(hub, "1").get("type") != "HomeAssistant",
+              "the types stayed")
+        st, r = hub.http_post("/api/device-save", {"deviceId": HA_ID, "name": "Casa", "type": "HomeAssistant"})
+        check(st == 200 and device(hub, HA_ID).get("name") == "Casa", "its name can change", str((st, r)))
+        st, r = hub.http_get("/api/ha/catalog")
+        check(r.get("deviceId") == HA_ID, "the catalog names the device's id", str(r.get("deviceId")))
+        try:
+            with open(os.path.join(hub.data_dir, "config", "ha_catalog.json")) as f:
+                saved_id = json.load(f).get("deviceId")
+        except (OSError, ValueError) as e:
+            saved_id = str(e)
+        check(saved_id == HA_ID, "the device's id is saved with the catalog", str(saved_id))
+        st, r = hub.http_post("/api/device-delete", {"deviceId": HA_ID})
+        check(st == 200 and device(hub, HA_ID) is None, "the device can be deleted", str((st, r)))
+        ha.send_json({"action": "ha_catalog", "msgId": 20, "entities": ENTITIES})
+        ack_for(ha, 20)
+        time.sleep(0.3)
+        st, r = hub.http_get("/api/devices")
+        has = [d for d in (r.get("devices") if isinstance(r, dict) else r) if d.get("type") == "HomeAssistant"]
+        check(len(has) == 1 and str(has[0].get("id")) == HA_ID and len(has[0].get("commands", [])) == 9,
+              "the next catalog brings it back with the same id, once", str([(d.get("id"), len(d.get("commands", []))) for d in has]))
+        ha.send_json({"action": "ha_catalog", "msgId": 21, "entities": ENTITIES})
+        ack_for(ha, 21)
+        time.sleep(0.3)
+        st, r = hub.http_get("/api/devices")
+        check(len([d for d in (r.get("devices") if isinstance(r, dict) else r) if d.get("type") == "HomeAssistant"]) == 1,
+              "never a second one")
 
         # the integration gone; a smaller catalog marks the combined device's command too
         ha.close()

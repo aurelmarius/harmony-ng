@@ -1445,6 +1445,24 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_AddItemToObject(found_dev, "commands", cJSON_CreateArray());
                     cJSON_AddItemToArray(devs, found_dev);
                 }
+                /* The Home Assistant device is managed by the integration (ha_bridge.h): its type and
+                 * transports stay, no other device becomes one, and only the catalog creates it. A
+                 * changed type made the next catalog create a second device (new id, every command
+                 * again), and the old one's commands went with nothing to send them. */
+                {
+                    const char *req_type = cJSON_IsString(j_type) ? j_type->valuestring : NULL;
+                    int to_ha = req_type && strcasecmp(req_type, HA_DEVICE_TYPE) == 0;
+                    int is_ha = dev_existed && device_is_homeassistant(found_dev);
+                    if (is_ha && ((req_type && !to_ha) || cJSON_GetObjectItemCaseSensitive(p, "transports") ||
+                                  cJSON_GetObjectItemCaseSensitive(p, "plugin"))) {
+                        snprintf(bad_msg, sizeof(bad_msg), "%s", HA_MANAGED_MSG);
+                        goto device_save_done;
+                    }
+                    if (!is_ha && to_ha) {
+                        snprintf(bad_msg, sizeof(bad_msg), "%s", HA_CREATED_MSG);
+                        goto device_save_done;
+                    }
+                }
                 int was_combined = device_is_combined(found_dev);
                 int old_tr = was_combined ? 0 : device_single_transport(found_dev);
                 if (dev_existed && was_combined && !combined_type_ok(j_type, p, found_dev)) {
