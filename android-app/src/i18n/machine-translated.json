@@ -1019,7 +1019,9 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ],
   "fr": [
     "map_action_help",
@@ -2037,7 +2039,9 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ],
   "nl": [
     "map_action_help",
@@ -3058,7 +3062,9 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ],
   "es": [
     "map_action_help",
@@ -4079,7 +4085,9 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ],
   "it": [
     "map_action_help",
@@ -5100,6 +5108,8 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ]
 }

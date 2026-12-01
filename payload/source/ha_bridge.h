@@ -34,8 +34,15 @@ extern "C" {
 #define HA_CATALOG_MAX 64
 #define HA_DEVICE_TYPE "homeassistant"
 #define HA_DEVICE_NAME "Home Assistant"
-/* A stock icon of the remotes (remote_stock_icons.c); without one the remote guessed a TV */
-#define HA_DEVICE_ICON "home"
+/* The device's icon: a custom icon compiled into hub_daemon (ha_icon_png.h), written to
+ * HA_ICON_DIR at start as HA_DEVICE_ICON, so the web UI shows it and hub_rf sends it to the remotes
+ * like an uploaded icon. Without an icon the remote guessed a TV. */
+#define HA_DEVICE_ICON "custom_home_assistant.png"
+/* The stock icon a first test build gave the device: replaced by HA_DEVICE_ICON like a missing one */
+#define HA_DEVICE_ICON_OLD "home"
+#ifndef HA_ICON_DIR
+#define HA_ICON_DIR "/data/harmony/custom_icons"
+#endif
 #define HA_KEYCODE_PREFIX "HA:"
 #define HA_COMMAND_TIMEOUT_MS 2000
 
@@ -140,6 +147,11 @@ int ha_bridge_result(const cJSON *req);
 int ha_bridge_merge_device(cJSON *devices_root);
 /* The command name of an entity action, made unique against names already taken by the caller */
 void ha_bridge_command_name(const ha_entity_t *e, const ha_action_t *a, char *out, size_t out_len);
+
+/* The PNG of HA_DEVICE_ICON (ha_icon_png.h) and its size */
+const unsigned char *ha_bridge_icon_png(size_t *len);
+/* Writes HA_DEVICE_ICON into dir unless it is there with the same bytes; 0 when it is there */
+int ha_bridge_write_icon(const char *dir);
 
 /* The text and the HTTP code for an HA_ERR_* result; NULL and 0 for any other value */
 const char *ha_bridge_strerror(int rc);

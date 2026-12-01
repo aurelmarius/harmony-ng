@@ -133,6 +133,24 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
   /* -------------------------------------------------------------
    * 2. Dashboard View
    * ------------------------------------------------------------- */
+  /* The Home Assistant card: whether the integration is connected, its exported entities and
+   * their commands; hidden on a Hub without the feature */
+  async refreshHaCard() {
+    const card = document.getElementById('dashHaCard');
+    if (!card) return;
+    const ha = await this.client.getHaCatalog().catch(() => null);
+    card.hidden = !ha;
+    if (!ha) return;
+    const badge = document.getElementById('dashHaBadge');
+    const detail = document.getElementById('dashHaDetail');
+    const unused = !ha.connected && ha.entities === 0;
+    if (badge) {
+      badge.className = `badge ${ha.connected ? 'ok' : (unused ? '' : 'bad')}`;
+      badge.textContent = ha.connected ? t('connected') : (unused ? t('ha_not_set_up') : t('disconnected'));
+    }
+    if (detail) detail.textContent = tf('ha_entities_commands', { entities: ha.entities, commands: ha.commands });
+  }
+
   async loadDashboard() {
     const fwEl = document.getElementById('dashFirmwareVal');
     const utEl = document.getElementById('dashUptimeVal');
@@ -175,6 +193,8 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
       if (pIn && mq.port && !pIn.value) pIn.value = mq.port;
       if (tIn && mq.baseTopic && !tIn.value) tIn.value = mq.baseTopic;
     } catch { }
+
+    this.refreshHaCard();
 
     try {
       const net = await this.client.getNetworkStatus().catch(() => null);

@@ -197,6 +197,18 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     };
   }
 
+  /* Home Assistant entities exported by the integration (GET /api/ha/catalog, capability
+   * ha_entities): null on a Hub without them */
+  async getHaCatalog() {
+    const data = await this.request('/api/ha/catalog').catch(() => null);
+    if (!data || !Array.isArray(data.entities)) return null;
+    return {
+      connected: Boolean(data.connected),
+      entities: data.entities.length,
+      commands: data.entities.reduce((n, e) => n + (Array.isArray(e.actions) ? e.actions.length : 0), 0)
+    };
+  }
+
   async saveDeviceMqtt(data) {
     return this.postForm('/ir/device-mqtt', data);
   }

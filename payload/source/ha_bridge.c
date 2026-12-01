@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include "ha_bridge.h"
 #include "atomic_file.h"
+#include "ha_icon_png.h"
 
 #include <ctype.h>
 #include <pthread.h>
@@ -637,7 +638,8 @@ int ha_bridge_merge_device(cJSON *devices_root) {
     }
     /* the icon only when the device has none: one picked in the web UI stays */
     const cJSON *icon = cJSON_GetObjectItemCaseSensitive(dev, "icon");
-    if (!(cJSON_IsString(icon) && icon->valuestring[0]) && !cJSON_IsNumber(icon)) {
+    int icon_unset = !(cJSON_IsString(icon) && icon->valuestring[0]) && !cJSON_IsNumber(icon);
+    if (icon_unset || (cJSON_IsString(icon) && strcmp(icon->valuestring, HA_DEVICE_ICON_OLD) == 0)) {
         cJSON_DeleteItemFromObjectCaseSensitive(dev, "icon");
         cJSON_AddStringToObject(dev, "icon", HA_DEVICE_ICON);
         changed = 1;
@@ -701,6 +703,33 @@ int ha_bridge_merge_device(cJSON *devices_root) {
     }
     pthread_mutex_unlock(&s_merge_lock);
     return changed;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* The device's icon */
+
+const unsigned char *ha_bridge_icon_png(size_t *len) {
+    if (len) *len = sizeof(k_ha_icon_png);
+    return k_ha_icon_png;
+}
+
+int ha_bridge_write_icon(const char *dir) {
+    if (!dir || !dir[0]) return -1;
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", dir, HA_DEVICE_ICON);
+    unsigned char buf[sizeof(k_ha_icon_png) + 1];
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        size_t n = fread(buf, 1, sizeof(buf), f);
+        fclose(f);
+        if (n == sizeof(k_ha_icon_png) && memcmp(buf, k_ha_icon_png, n) == 0) return 0;
+    }
+    mkdir(dir, 0755);
+    if (atomic_file_write(path, k_ha_icon_png, sizeof(k_ha_icon_png)) != 0) {
+        fprintf(stderr, "[!] HA: could not write %s\n", path);
+        return -1;
+    }
+    return 0;
 }
 
 /* ------------------------------------------------------------------------------------------ */

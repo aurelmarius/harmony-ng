@@ -10,6 +10,7 @@
 #include "orchestrator.h"
 #include "hw_action.h"
 #include "ha_bridge.h"
+#include "icon_pack.h"
 #include "cJSON.h"
 
 #include <stdio.h>
@@ -205,6 +206,12 @@ static void ha_catalog_changed(void) {
 }
 
 void hub_ws_ha_init(void) {
+    /* The device's icon: uploaded icons live in HA_ICON_DIR (hub_rf sends them to the remotes);
+     * the web UI reads /assets/icons, served from the two web roots */
+    if (ha_bridge_write_icon(HA_ICON_DIR) == 0) {
+        ha_bridge_write_icon("/cache/www/assets/icons");
+        ha_bridge_write_icon(HARMONY_TMP_WWW "/assets/icons");
+    }
     ha_bridge_hooks_t hooks = { ha_ws_send, ha_ws_alive, ha_catalog_changed };
     ha_bridge_set_hooks(&hooks);
     ha_bridge_set_main_thread();
