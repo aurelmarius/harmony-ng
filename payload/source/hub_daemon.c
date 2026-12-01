@@ -262,6 +262,8 @@ int main(int argc, char **argv) {
 
     /* 2. Web & WebSocket Server */
     ws_server_init();
+    /* Home Assistant entities: the catalog the integration sent last, its device's sender */
+    hub_ws_ha_init();
     if (hub_events_subscribe(hub_ws_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the WebSocket sink to the event bus\n");
     }

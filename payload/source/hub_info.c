@@ -26,6 +26,7 @@ static const char *const k_capabilities[] = {
     "legacy",
     "mqtt_v2",
     "rf_wake",
+    "ha_entities",
     NULL
 };
 

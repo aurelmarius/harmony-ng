@@ -42,7 +42,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "ha_entities"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -96,7 +96,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
   - `capabilities`: flags of the features compiled into this firmware, independent of settings:
     `events` (event bus, pushed WebSocket messages 10.8 to 10.13), `snapshot` (10.14), `ws_auth`
     (11.4), `ws_keepalive` (10.15), `ir_raw` (5.4), `ir_capture` (5.5), `mdns` (1.11), `legacy`
-    (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`).
+    (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`), `ha_entities` (Home Assistant
+    entities: `ha_catalog`, `ha_command`, `GET /api/ha/catalog`, 3.11 and 10.7e).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1077,6 +1078,57 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
    {"name": "PowerOn", "transport": "tcp", "tcpPayload": "PWON\\r"},
    {"name": "Status", "transport": "http", "httpPath": "/goform/formMainZone_MainZoneXml.xml"},
    {"name": "HDMI 1", "transport": "ir", "keyCode": "0000 006D ...", "port": 2}]}
+```
+
+---
+
+### 3.11 Home Assistant Entities
+The [ha-harmony-ng](https://github.com/alexdelprete/ha-harmony-ng) integration can export
+Home Assistant entities to the Hub (its options, "Export to Harmony NG"). It sends them over the
+WebSocket it holds (`ha_catalog`, 10.7e), and the Hub sends their actions back on the same socket
+(`ha_command`), so the Hub needs no Home Assistant token, no MQTT topic and no automation.
+
+- The catalog (at most 64 entities) is kept in RAM and in `config/ha_catalog.json`, so the
+  entities stay after a reboot without Home Assistant. One integration at a time: the last
+  catalog wins.
+- One device of type `homeassistant`, named **Home Assistant**, is created with the first
+  catalog. Its commands are the entities' actions, named `<entity name>: <action>`
+  (`Living lights: Toggle`), keyCode `HA:<entity_id>:<action>`: they work wherever a device
+  command does (keys, screen buttons, activity steps, `POST /api/ir-send`, `send_command`).
+  The command set only grows: a command whose entity left the catalog stays with
+  `"unavailable": true` (sent, it fails with `404`), a renamed entity keeps its commands' names,
+  and nothing is removed, so no binding breaks silently. Deleting the device on the Hub is
+  allowed; the next catalog creates it again.
+- The actions of each domain (the same table on both sides):
+
+| Domain | Actions (`action` id: command name part) |
+|---|---|
+| `light` | `toggle`: Toggle, `turn_on`: On, `turn_off`: Off, `brightness_up`: Dim +, `brightness_down`: Dim - |
+| `switch`, `input_boolean` | `toggle`: Toggle, `turn_on`: On, `turn_off`: Off |
+| `cover` | `open`: Open, `stop`: Stop, `close`: Close |
+| `fan` | `toggle`: Toggle, `turn_on`: On, `turn_off`: Off, `speed_up`: Speed +, `speed_down`: Speed - |
+| `scene`, `script`, `button` | `run`: Run |
+| `media_player` | `play_pause`: Play/Pause, `volume_up`: Vol +, `volume_down`: Vol -, `mute`: Mute, `turn_on`: On, `turn_off`: Off |
+| `lock` | `lock`: Lock, `unlock`: Unlock |
+
+- Sending: a sender that can wait (`POST /api/ir-send`, keys from the remotes) waits up to 2 s
+  for Home Assistant's answer: `200` when it ran, `502` when Home Assistant reported an error,
+  `504` without an answer in time, `503` at once when no integration is connected. The main
+  loop's senders (`send_command` over the WebSocket or MQTT, activity steps) do not wait: they
+  report `503` when no integration is connected, otherwise success, and the answer is only
+  logged. A held key repeats only Dim ±, Speed ± and Vol ±; a release sends nothing.
+
+#### `GET /api/ha/catalog`
+The catalog, with each action's command name on the device. User role allowed.
+
+```json
+{"connected": true, "count": 1, "max": 64, "entities": [
+  {"key": "light.living", "domain": "light", "name": "Living lights", "area": "Living",
+   "actions": [{"id": "toggle", "command": "Living lights: Toggle"},
+               {"id": "turn_on", "command": "Living lights: On"},
+               {"id": "turn_off", "command": "Living lights: Off"},
+               {"id": "brightness_up", "command": "Living lights: Dim +"},
+               {"id": "brightness_down", "command": "Living lights: Dim -"}]}]}
 ```
 
 ---
@@ -2959,6 +3011,41 @@ from 1 per daemon run, increasing across all types) and `ts` (Unix seconds). Not
 a client that connects later: it fetches the current state over REST (or the `snapshot`, see
 10.14). A client that fails a send is dropped.
 
+#### 10.7e Home Assistant Entities
+The ha-harmony-ng integration's side of 3.11. `ha_catalog` (admin, WebSocket only) replaces the
+catalog; this client then receives the `ha_command` events. Each entity: `key` (the entity id),
+`domain` (optional, must match the key), `name` and `area` (optional). The whole catalog is
+refused (`400`) when it is not an array, has more than 64 entities, an invalid or repeated key,
+or a domain the Hub does not support.
+
+```json
+{"action": "ha_catalog", "msgId": 60, "entities": [
+  {"key": "light.living", "domain": "light", "name": "Living lights", "area": "Living"},
+  {"key": "cover.blinds", "domain": "cover", "name": "Blinds"}]}
+```
+```json
+{"type": "ack", "action": "ha_catalog", "ok": true, "msgId": 60, "count": 2, "max": 64}
+```
+
+A command of the Home Assistant device goes to that client only (not on the event bus, no `seq`):
+
+```json
+{"type": "ha_command", "requestId": 17, "key": "light.living", "action": "toggle", "ts": 1767225600}
+```
+
+The integration runs the service and answers with `ha_command_result` (only the client that sent
+the catalog may; another gets `403`). `error` is optional, for `"ok": false`.
+
+```json
+{"action": "ha_command_result", "msgId": 61, "requestId": 17, "ok": true}
+```
+```json
+{"type": "ack", "action": "ha_command_result", "ok": true, "msgId": 61}
+```
+
+A firmware without this feature answers `ha_catalog` with `{"ok": false, "code": 400, "error":
+"unknown action"}`.
+
 #### 10.8 Activity State
 Sent on every change of the orchestrator state, of the current activity or of the queued request
 (4.3), including cancel and dry runs, and once at daemon start. Same shape as the `get_state` reply
@@ -3109,7 +3196,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "ha_entities"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -3324,7 +3411,7 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha/catalog`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
   | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
@@ -3336,7 +3423,8 @@ With authentication on, each request is checked before its route runs:
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `bt_key`, `bt_text`, `bt_mouse`,
   `ir_raw`. `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
-  `activity_help` and `activity_help_answer` are admin only.
+  `activity_help`, `activity_help_answer` and `ha_catalog` are admin only.
+  `ha_command_result` is accepted from the client that sent the catalog only, whatever its role.
 - A personal access token never has more rights than the account that created it (11.3).
 
 ### 11.6 Account and token routes

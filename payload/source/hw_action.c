@@ -11,6 +11,7 @@
 #include "hub_events.h"
 #include "ble_adv_payload.h"
 #include "plugin_mgr.h"
+#include "ha_bridge.h"
 #include "net_device.h"
 #include "net_action.h"
 #include "cJSON.h"
@@ -839,6 +840,19 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
     int combined = device_is_combined(target_dev);
     if (!target_cmd && (combined || (!is_mqtt && !is_plugin))) {
         return -6;
+    }
+
+    /* Home Assistant (ha_bridge.h): the command is an ha_command event to the integration, sent
+     * and answered outside the send lock below, so a slow service never holds other devices.
+     * A device of type "homeassistant", or any command whose keyCode is "HA:<entity>:<action>". */
+    {
+        const cJSON *j_dt = cJSON_GetObjectItemCaseSensitive(target_dev, "type");
+        const char *ha_kc = target_cmd ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(target_cmd, "keyCode")) : NULL;
+        int ha_dev = cJSON_IsString(j_dt) && strcasecmp(j_dt->valuestring, HA_DEVICE_TYPE) == 0;
+        if (ha_dev || (ha_kc && strncasecmp(ha_kc, HA_KEYCODE_PREFIX, strlen(HA_KEYCODE_PREFIX)) == 0)) {
+            if (!target_cmd) return -6;
+            return ha_bridge_send_keycode(ha_kc, action);
+        }
     }
 
     check_and_trigger_bt_reconnect_for_command(devs, target_id_str[0] ? target_id_str : target, dev_name, command);

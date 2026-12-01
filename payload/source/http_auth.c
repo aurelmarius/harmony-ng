@@ -650,6 +650,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/current_activity") == 0 ||
             strcmp(clean_path, "/api/devices") == 0 ||
             strcmp(clean_path, "/api/inventory") == 0 ||
+            strcmp(clean_path, "/api/ha/catalog") == 0 ||
             strcmp(clean_path, "/api/icons") == 0 ||
             strcmp(clean_path, "/api/icons/archive") == 0 ||
             strcmp(clean_path, "/api/custom-icons") == 0 ||

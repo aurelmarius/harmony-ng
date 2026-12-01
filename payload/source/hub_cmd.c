@@ -18,6 +18,7 @@
 #include "hub_info.h"
 #include "bt_common.h"
 #include "remote_slots.h"
+#include "ha_bridge.h"
 #include <pthread.h>
 
 #include <stdio.h>
@@ -504,6 +505,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             if (rc == HW_ERR_VALUE_MISSING) return ack(req, action, 0, 400, "value required (the command has a range)");
             if (rc == HW_ERR_QUEUE_FULL) return ack(req, action, 0, 503, "send queue full");
             if (rc == HW_ERR_TRANSPORT_OFF) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
+            if (ha_bridge_http_code(rc)) return ack(req, action, 0, ha_bridge_http_code(rc), ha_bridge_strerror(rc));
             return (rc == 0) ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 500, "IR transmit failed");
         }
         /* queued commands carry no value: a ranged plugin command among them is refused now,
@@ -730,6 +732,28 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;
+    }
+    /* Home Assistant entities (ha_bridge.h): only over the WebSocket, whose client then gets the
+     * ha_command events; the catalog changes the Hub's devices, so admin only */
+    if (strcmp(action, "ha_catalog") == 0) {
+        if (role == (int)ROLE_USER) return ack(req, action, 0, 403, "Forbidden: Admin access required");
+        if (origin < 0 || !ws_is_client(origin)) return ack(req, action, 0, 400, "ha_catalog works over the WebSocket only");
+        char err[128] = {0};
+        int n = ha_bridge_set_catalog(cJSON_GetObjectItemCaseSensitive(req, "entities"), origin,
+                                      ws_client_gen(origin), err, sizeof(err));
+        if (n < 0) return ack(req, action, 0, 400, err);
+        cJSON *r = ack(req, action, 1, 200, NULL);
+        if (r) {
+            cJSON_AddNumberToObject(r, "count", n);
+            cJSON_AddNumberToObject(r, "max", HA_CATALOG_MAX);
+        }
+        return r;
+    }
+    if (strcmp(action, "ha_command_result") == 0) {
+        if (origin < 0 || !ha_bridge_is_owner(origin, ws_client_gen(origin)))
+            return ack(req, action, 0, 403, "only the client that sent the catalog answers ha_command");
+        if (ha_bridge_result(req) < 0) return ack(req, action, 0, 400, "requestId required");
+        return ack(req, action, 1, 200, NULL);
     }
     return ack(req, action[0] ? action : "unknown", 0, 400, "unknown action");
 }

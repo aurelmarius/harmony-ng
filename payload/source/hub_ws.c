@@ -10,6 +10,7 @@
 #include "config_store.h"
 #include "orchestrator.h"
 #include "hw_action.h"
+#include "ha_bridge.h"
 #include "cJSON.h"
 
 #include <stdio.h>
@@ -182,4 +183,36 @@ void handle_ws_client_message(int cfd) {
         if (ws_send_text(cfd, str) != 0) ws_remove_client(cfd);
         free(str);
     }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Home Assistant entities (ha_bridge.h): the integration's WebSocket client and the device */
+
+static int ha_ws_send(int fd, unsigned int gen, const char *text) {
+    if (!ws_is_client(fd) || ws_client_gen(fd) != gen) return -1;
+    return ws_send_text(fd, text) == 0 ? 0 : -1;
+}
+
+static int ha_ws_alive(int fd, unsigned int gen) {
+    return ws_is_client(fd) && ws_client_gen(fd) == gen;
+}
+
+/* The "homeassistant" device follows the catalog; a save only when something changed */
+static void ha_catalog_changed(void) {
+    config_store_lock();
+    cJSON *root = config_store_devices_copy();
+    if (root && ha_bridge_merge_device(root)) {
+        if (config_store_save_devices(root) == 0) root = NULL;
+        else fprintf(stderr, "[!] HA: could not save the Home Assistant device\n");
+    }
+    cJSON_Delete(root);
+    config_store_unlock();
+}
+
+void hub_ws_ha_init(void) {
+    ha_bridge_hooks_t hooks = { ha_ws_send, ha_ws_alive, ha_catalog_changed };
+    ha_bridge_set_hooks(&hooks);
+    ha_bridge_set_main_thread();
+    int n = ha_bridge_load();
+    if (n > 0) printf("[+] HA: %d Home Assistant entities in the saved catalog\n", n);
 }

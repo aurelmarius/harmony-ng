@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "config_sanitize.h"
+#include "ha_bridge.h"
 #include "config_store.h"
 #include "cJSON.h"
 #include "bt_common.h"
@@ -450,7 +451,9 @@ void sanitize_devices_json(cJSON *root) {
             if (!added) cJSON_AddItemToArray(jtr, cJSON_CreateString(device_transport_name(tr_first)));
         }
         /* what keeps its settings: the one transport of a device, or each one a combined lists */
-        int has_ir = combined ? (keep_mask & DEV_TR_IR) != 0 : (!is_bt && !is_mqtt && !is_plugin && !net_kind);
+        /* Home Assistant entities (ha_bridge.h): commands only, no infrared settings */
+        int is_ha = !combined && !is_plugin && !net_kind && !is_mqtt && !is_bt && strcasecmp(final_type, HA_DEVICE_TYPE) == 0;
+        int has_ir = combined ? (keep_mask & DEV_TR_IR) != 0 : (!is_bt && !is_mqtt && !is_plugin && !net_kind && !is_ha);
         int has_bt = combined ? (keep_mask & DEV_TR_BT) != 0 : is_bt;
         int has_mqtt = combined ? (keep_mask & DEV_TR_MQTT) != 0 : is_mqtt;
         /* Connect and Disconnect are added only while Bluetooth is on the list */
@@ -683,6 +686,10 @@ void sanitize_devices_json(cJSON *root) {
                     if (rep_val < 0 || rep_val > 255) rep_val = 3;
                     cJSON_AddNumberToObject(ccmd, "repeats", rep_val);
                 }
+
+                /* an entity that left the integration's catalog: kept, marked (ha_bridge_merge_device) */
+                if (is_ha && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(c, "unavailable")))
+                    cJSON_AddTrueToObject(ccmd, "unavailable");
 
                 cJSON *cmacro = cJSON_GetObjectItemCaseSensitive(c, "isMacro");
                 if (cmacro && cJSON_IsTrue(cmacro)) cJSON_AddBoolToObject(ccmd, "isMacro", 1);

@@ -173,6 +173,8 @@ paths:
           update_apply: {reply: ack, fields: [repo, token], description: As POST /api/update-apply}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
+          ha_catalog: {reply: ack, fields: [entities], description: "Home Assistant entities (API.md 3.11, 10.7e): replaces the catalog, at most 64 entities {key, domain, name, area}; admin; this client then receives ha_command. The ack carries count and max"}
+          ha_command_result: {reply: ack, fields: [requestId, ok, error], description: "The answer to an ha_command; only from the client that sent the catalog (403 otherwise)"}
         pushed:
           activity_state:
             example: {type: activity_state, seq: 17, ts: 1762387200, activity: "123456", state: 2, stateName: running, busy: false, sending: true, queued: null}
@@ -199,11 +201,14 @@ paths:
           ir_capture:
             description: The IR capture mode turned on or off, or its receiver problem changed. ir_capture_error is present only while there is a problem.
             example: {type: ir_capture, seq: 58, ts: 1762387260, ir_capture: true}
+          ha_command:
+            description: "A command of the Home Assistant device (API.md 3.11), to the client that sent ha_catalog only: not on the event bus, no seq. Answer with ha_command_result"
+            example: {type: ha_command, requestId: 17, key: light.living, action: toggle, ts: 1762387280}
           snapshot:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, ha_entities], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -237,7 +242,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, ha_entities]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1191,6 +1196,33 @@ paths:
                         raw: "0000 006d 0022 0002 0155 00aa ..."
                         port: 7
                         repeats: 3
+
+  /api/ha/catalog:
+    get:
+      tags:
+        - Devices & Commands
+      summary: Home Assistant entities exported by the integration
+      description: The catalog the ha-harmony-ng integration sent (ha_catalog over the WebSocket, API.md 3.11), with each action's command name on the device of type homeassistant. connected is true while the client that sent it is connected. User role allowed.
+      responses:
+        '200':
+          description: The catalog
+          content:
+            application/json:
+              example:
+                connected: true
+                count: 1
+                max: 64
+                entities:
+                  - key: light.living
+                    domain: light
+                    name: Living lights
+                    area: Living
+                    actions:
+                      - {id: toggle, command: "Living lights: Toggle"}
+                      - {id: turn_on, command: "Living lights: On"}
+                      - {id: turn_off, command: "Living lights: Off"}
+                      - {id: brightness_up, command: "Living lights: Dim +"}
+                      - {id: brightness_down, command: "Living lights: Dim -"}
 
   /api/devices:
     get:
