@@ -196,15 +196,27 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   }
 
   /* Home Assistant entities exported by the integration (GET /api/ha/catalog, capability
-   * ha_entities): null on a Hub without them */
-  async getHaCatalog() {
+   * ha_entities): null on a Hub without them. full: the catalog as the Hub sends it (entities
+   * with their actions and command names); else the counts */
+  async getHaCatalog(full = false) {
     const data = await this.request('/api/ha/catalog').catch(() => null);
     if (!data || !Array.isArray(data.entities)) return null;
+    if (full) return data;
     return {
       connected: Boolean(data.connected),
       entities: data.entities.length,
       commands: data.entities.reduce((n, e) => n + (Array.isArray(e.actions) ? e.actions.length : 0), 0)
     };
+  }
+
+  /* A Home Assistant command ("ha" transport): a new name for one (oldName), or a combined
+   * device's new one for an exported entity and action. The Hub refuses anything else: the
+   * integration is the source of these commands. */
+  async saveHaCommand({ deviceId, name, oldName, entityId, action }) {
+    const body = { deviceId: String(deviceId), name };
+    if (oldName) body.oldName = oldName;
+    if (entityId) Object.assign(body, { transport: 'ha', entityId, action });
+    return this.postJson('/api/command-save', body);
   }
 
   async saveDeviceMqtt(data) {

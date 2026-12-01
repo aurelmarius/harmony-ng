@@ -995,7 +995,18 @@
     "sleep_timer_failed",
     "sleep_timer_menu_opt",
     "ha_not_set_up",
-    "ha_entities_commands"
+    "ha_entities_commands",
+    "ha_unavailable",
+    "ha_unavailable_title",
+    "ha_entities_exported",
+    "ha_cmds_from_integration",
+    "ha_combined_hint",
+    "ha_none_exported",
+    "ha_not_supported",
+    "ha_pick_action",
+    "ha_add_cmd",
+    "ha_cmd_added",
+    "ha_rename_prompt"
   ],
   "fr": [
     "map_action_help",
@@ -1992,7 +2003,18 @@
     "sleep_timer_failed",
     "sleep_timer_menu_opt",
     "ha_not_set_up",
-    "ha_entities_commands"
+    "ha_entities_commands",
+    "ha_unavailable",
+    "ha_unavailable_title",
+    "ha_entities_exported",
+    "ha_cmds_from_integration",
+    "ha_combined_hint",
+    "ha_none_exported",
+    "ha_not_supported",
+    "ha_pick_action",
+    "ha_add_cmd",
+    "ha_cmd_added",
+    "ha_rename_prompt"
   ],
   "nl": [
     "map_action_help",
@@ -2989,7 +3011,18 @@
     "sleep_timer_failed",
     "sleep_timer_menu_opt",
     "ha_not_set_up",
-    "ha_entities_commands"
+    "ha_entities_commands",
+    "ha_unavailable",
+    "ha_unavailable_title",
+    "ha_entities_exported",
+    "ha_cmds_from_integration",
+    "ha_combined_hint",
+    "ha_none_exported",
+    "ha_not_supported",
+    "ha_pick_action",
+    "ha_add_cmd",
+    "ha_cmd_added",
+    "ha_rename_prompt"
   ],
   "es": [
     "map_action_help",
@@ -3986,7 +4019,18 @@
     "sleep_timer_failed",
     "sleep_timer_menu_opt",
     "ha_not_set_up",
-    "ha_entities_commands"
+    "ha_entities_commands",
+    "ha_unavailable",
+    "ha_unavailable_title",
+    "ha_entities_exported",
+    "ha_cmds_from_integration",
+    "ha_combined_hint",
+    "ha_none_exported",
+    "ha_not_supported",
+    "ha_pick_action",
+    "ha_add_cmd",
+    "ha_cmd_added",
+    "ha_rename_prompt"
   ],
   "it": [
     "map_action_help",
@@ -4983,6 +5027,17 @@
     "sleep_timer_failed",
     "sleep_timer_menu_opt",
     "ha_not_set_up",
-    "ha_entities_commands"
+    "ha_entities_commands",
+    "ha_unavailable",
+    "ha_unavailable_title",
+    "ha_entities_exported",
+    "ha_cmds_from_integration",
+    "ha_combined_hint",
+    "ha_none_exported",
+    "ha_not_supported",
+    "ha_pick_action",
+    "ha_add_cmd",
+    "ha_cmd_added",
+    "ha_rename_prompt"
   ]
 }

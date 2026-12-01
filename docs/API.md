@@ -1019,7 +1019,7 @@ A device of type `Combined` sends each command over its own transport, so one de
 infrared, Bluetooth, HTTP, TCP, MQTT and plugin commands (a TV driven by its plugin, with IR for
 the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 - `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
-  `plugin`. The first is the transport of a command that names none (or an unknown name).
+  `plugin`, `ha` (Home Assistant, 3.11). The first is the transport of a command that names none (or an unknown name).
 - The settings of each listed transport are the usual device fields: `controlPort` (IR),
   `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
   (plugin). The HTTP and TCP connections are the objects `http` and `tcp`, with the fields of an
@@ -1091,17 +1091,33 @@ WebSocket it holds (`ha_catalog`, 10.7e), and the Hub sends their actions back o
 - The catalog (at most 64 entities) is kept in RAM and in `config/ha_catalog.json`, so the
   entities stay after a reboot without Home Assistant. One integration at a time: the last
   catalog wins.
-- One device of type `homeassistant`, named **Home Assistant**, is created with the first
-  catalog. Its icon is `custom_home_assistant.png`, a small custom icon compiled into the Hub and
-  written to `custom_icons` once there are entities (served and sent to the remotes like an
-  uploaded icon); an icon the user
-  picks stays. Its commands are the entities' actions, named `<entity name>: <action>`
-  (`Living lights: Toggle`), keyCode `HA:<entity_id>:<action>`: they work wherever a device
-  command does (keys, screen buttons, activity steps, `POST /api/ir-send`, `send_command`).
-  The command set only grows: a command whose entity left the catalog stays with
-  `"unavailable": true` (sent, it fails with `404`), a renamed entity keeps its commands' names,
-  and nothing is removed, so no binding breaks silently. Deleting the device on the Hub is
-  allowed; the next catalog creates it again.
+- Home Assistant is a transport of its own, `ha`: a command names an exported entity and one
+  of its actions, and has no code:
+  `{"name": "Living lights: Toggle", "transport": "ha", "entityId": "light.living", "action": "toggle"}`.
+  It works wherever a device command does (keys, screen buttons, activity steps,
+  `POST /api/ir-send`, `send_command`). A command whose entity left the catalog stays, with
+  `"unavailable": true` (sent, it fails with `404`), so no binding breaks silently.
+- One device of type `HomeAssistant`, named **Home Assistant**, is created with the first
+  catalog, with one command per entity action, named `<entity name>: <action>`. The integration
+  is the source of its commands: the Hub adds them, finds them again by entity and action (a name
+  changed on the Hub stays), and never removes or renames them. Its icon is
+  `custom_home_assistant.png`, a small custom icon compiled into the Hub and written to
+  `custom_icons` once there are entities (served and sent to the remotes like an uploaded icon);
+  an icon the user picks stays. Deleting the device on the Hub is allowed; the next catalog
+  creates it again.
+- `ha` can also be one of the transports of a combined device (3.10): a "Living" device with the
+  TV's infrared commands and a `Living lights: Toggle` on `ha`. Its `ha` commands follow the
+  catalog like the Home Assistant device's (unavailable while their entity is not exported).
+- By hand: `POST /api/command-save` renames a command on `ha` (its entity and action stay), and
+  adds one to a combined device that lists `ha` when the request has `"transport": "ha"` and an
+  `entityId` and `action` the catalog exports. Anything else is refused with `400`: a code for an
+  `ha` command, a new command on the Home Assistant device, an `HA:` code on any device, and any
+  `ha` command in `POST /api/commands-batch`. `POST /api/command-delete` removes a Home Assistant
+  device's command only while it is unavailable (`409` otherwise: it would come back with the
+  next catalog).
+- The first test build kept these commands as `keyCode` `"HA:<entity_id>:<action>"` on a device
+  of type `homeassistant`: the Hub converts them at load, keeping the device's id and the
+  commands' names, so key maps, screen buttons and activity steps keep working.
 - The actions of each domain (the same table on both sides):
 
 | Domain | Actions (`action` id: command name part) |
@@ -1116,10 +1132,11 @@ WebSocket it holds (`ha_catalog`, 10.7e), and the Hub sends their actions back o
 
 - Sending: a sender that can wait (`POST /api/ir-send`, keys from the remotes) waits up to 2 s
   for Home Assistant's answer: `200` when it ran, `502` when Home Assistant reported an error,
-  `504` without an answer in time, `503` at once when no integration is connected. The main
-  loop's senders (`send_command` over the WebSocket or MQTT, activity steps) do not wait: they
-  report `503` when no integration is connected, otherwise success, and the answer is only
-  logged. A held key repeats only Dim ±, Speed ± and Vol ±; a release sends nothing.
+  `504` without an answer in time, `503` `"Home Assistant not connected"` at once when no
+  integration is connected. The main loop's senders (`send_command` over the WebSocket or MQTT,
+  activity steps) do not wait: they report `503` when no integration is connected (an activity
+  step is then not sent and is reported like other unsent steps, `activity_progress` `error`
+  -1101 and `failedSteps`), otherwise success, and the answer is only logged. A held key repeats only Dim ±, Speed ± and Vol ±; a release sends nothing.
 
 #### `GET /api/ha/catalog`
 The catalog, with each action's command name on the device. User role allowed.

@@ -1301,7 +1301,7 @@ paths:
                 config: {oneOf: [{type: object}, {type: string}], description: "Plugin device settings (the plugin's config_fields), an object or that object as a JSON string. A top-level key is copied into config only for a plugin device and only when its config_fields declare it."}
                 transports:
                   type: array
-                  items: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin]}
+                  items: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, ha]}
                   minItems: 1
                   description: "Combined devices (type Combined, API.md 3.10): the transports in use, in order; the first is the one of a command that names none. An unknown name answers 400"
                 http: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the HTTP connection, with the fields of an HTTP device (netHost, netPort, netTls, httpHeaders, httpAuthType, ...). null removes it once no transport lists http and no command names it (else 400)"}
@@ -1420,7 +1420,9 @@ paths:
                 irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only: the key of the boolean config field that turns irKeyCode on (letters, digits, _ or -). null or empty removes it; left out, the stored one is kept"}
                 port: {type: integer, description: "The command's own IR port mask 1..7, used by a send instead of the device's controlPort; 0 removes it (the device's port applies); left out, the stored one is kept. Numeric text (form post) is accepted"}
                 repeats: {type: integer, default: 3, description: "1..20 (higher is 20); left out, the stored value is kept (3 for a new command). Numeric text (form post) is accepted. Stored only: how many frames a press sends comes from the device's pressMinRepeats"}
-                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400). Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
+                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, ha], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400). Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
+                entityId: {type: string, description: "transport ha (API.md 3.11): the exported entity of a combined device's new Home Assistant command, with action; one the catalog does not export is refused (400)"}
+                action: {type: string, description: "transport ha: the entity's action (toggle, turn_on, open, run, ...)"}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
@@ -1436,7 +1438,7 @@ paths:
               example:
                 ok: true
         '400':
-          description: A combined device's command with a transport the device does not list or does not know, or renamed onto another command's name (ok false, with error)
+          description: "A combined device's command with a transport the device does not list or does not know, or renamed onto another command's name; or a Home Assistant command (transport ha, API.md 3.11) given a code, made by hand on the Home Assistant device, or for an entity and action the catalog does not export (ok false, with error)"
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1466,6 +1468,8 @@ paths:
             application/json:
               example:
                 ok: true
+        '409':
+          description: "A command of the Home Assistant device whose entity the integration still exports (API.md 3.11): only an unavailable one can be deleted (ok false, with error)"
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1494,7 +1498,7 @@ paths:
                       repeats: {type: integer}
                       irKeyCode: {type: [string, "null"], description: "Plugin devices only, as in /api/command-save"}
                       irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only, as in /api/command-save"}
-                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
+                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400), and so does any Home Assistant command (transport ha, an HA: code, or the Home Assistant device): those come from the integration"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:

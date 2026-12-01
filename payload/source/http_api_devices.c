@@ -264,6 +264,7 @@ static int combined_type_ok(const cJSON *j_type, const cJSON *p, const cJSON *de
 
 /* The one transport of a device that is not combined, as the sender picks it (hw_action.c) */
 static int device_single_transport(const cJSON *dev) {
+    if (device_is_homeassistant(dev)) return DEV_TR_HA;
     if (plugin_mgr_device_plugin_id(dev, NULL, 0)) return DEV_TR_PLUGIN;
     int kind = net_device_kind(dev);
     if (kind) return kind == NET_KIND_HTTP ? DEV_TR_HTTP : DEV_TR_TCP;
