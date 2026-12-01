@@ -117,6 +117,7 @@ int main(void) {
     g_screen_on = true;
     g_touch_enabled = true;
     g_rf_link_connected = true;
+    g_key_hint_pending = false; /* the one-time key hint would take the first tap */
 
     /* the device list: Kodi, Home Assistant (id 10), Smart Home */
     g_rf_device_count = 3;
