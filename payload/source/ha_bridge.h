@@ -34,6 +34,8 @@ extern "C" {
 #define HA_CATALOG_MAX 64
 #define HA_DEVICE_TYPE "homeassistant"
 #define HA_DEVICE_NAME "Home Assistant"
+/* A stock icon of the remotes (remote_stock_icons.c); without one the remote guessed a TV */
+#define HA_DEVICE_ICON "home"
 #define HA_KEYCODE_PREFIX "HA:"
 #define HA_COMMAND_TIMEOUT_MS 2000
 

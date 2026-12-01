@@ -225,7 +225,15 @@ int main(void) {
     CHECK(find_cmd(dev, "Movie: Run"));
     CHECK(find_cmd(dev, "Lamp: On"));               /* the first Lamp */
     CHECK(find_cmd(dev, "Lamp (Hall): On"));        /* the second, by its area */
+    CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, "home") == 0);
     CHECK(ha_bridge_merge_device(root) == 0);       /* in step: nothing to save */
+    /* a device made before the icon gets it; one the user picked stays */
+    cJSON_DeleteItemFromObject((cJSON *)dev, "icon");
+    CHECK(ha_bridge_merge_device(root) == 1);
+    CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, "home") == 0);
+    cJSON_ReplaceItemInObject((cJSON *)dev, "icon", cJSON_CreateString("light"));
+    CHECK(ha_bridge_merge_device(root) == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, "light") == 0);
     printf("[+] device created with its commands\n");
 
     /* 6. A long name is cut so the command name fits the senders' 64 bytes */

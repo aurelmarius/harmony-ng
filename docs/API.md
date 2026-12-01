@@ -1091,8 +1091,8 @@ WebSocket it holds (`ha_catalog`, 10.7e), and the Hub sends their actions back o
 - The catalog (at most 64 entities) is kept in RAM and in `config/ha_catalog.json`, so the
   entities stay after a reboot without Home Assistant. One integration at a time: the last
   catalog wins.
-- One device of type `homeassistant`, named **Home Assistant**, is created with the first
-  catalog. Its commands are the entities' actions, named `<entity name>: <action>`
+- One device of type `homeassistant`, named **Home Assistant** (icon `home` unless the user
+  picks another), is created with the first catalog. Its commands are the entities' actions, named `<entity name>: <action>`
   (`Living lights: Toggle`), keyCode `HA:<entity_id>:<action>`: they work wherever a device
   command does (keys, screen buttons, activity steps, `POST /api/ir-send`, `send_command`).
   The command set only grows: a command whose entity left the catalog stays with
