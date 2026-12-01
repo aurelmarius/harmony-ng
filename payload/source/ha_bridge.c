@@ -635,6 +635,13 @@ int ha_bridge_merge_device(cJSON *devices_root) {
         changed = 1;
         printf("[+] HA: device \"%s\" (id %s) created\n", HA_DEVICE_NAME, id);
     }
+    /* the icon only when the device has none: one picked in the web UI stays */
+    const cJSON *icon = cJSON_GetObjectItemCaseSensitive(dev, "icon");
+    if (!(cJSON_IsString(icon) && icon->valuestring[0]) && !cJSON_IsNumber(icon)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(dev, "icon");
+        cJSON_AddStringToObject(dev, "icon", HA_DEVICE_ICON);
+        changed = 1;
+    }
     cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev, "commands");
     if (!cJSON_IsArray(cmds)) {
         cJSON_DeleteItemFromObjectCaseSensitive(dev, "commands");
