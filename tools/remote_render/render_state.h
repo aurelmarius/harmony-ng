@@ -6,7 +6,7 @@
 
 typedef struct {
     const char *root;    /* directory laid out like the remote's filesystem */
-    const char *view;    /* activities|menu|hint|link|commands|devices|device (the device at select)|settings|pairing|not-paired|sync|help-wait|help-question|help-done|sleep|sleep-on */
+    const char *view;    /* activities|menu|hint|link|commands|devices|device (the device at select)|settings|pairing|not-paired|sync|help-wait|help-question|help-done|sleep|sleep-on|ha-domains|ha-entities|ha-actions */
     const char *theme;   /* theme name (a directory under /data/themes), or "classic" */
     const char *layout;  /* home layout: list, grid or carousel; the theme's when unset or "theme" */
     const char *icons;   /* activity icon directory on the remote's filesystem, or "classic" */
@@ -23,6 +23,8 @@ typedef struct {
     int scroll;          /* home pages or a list dragged this many pixels (carousel: sideways); positive shows the previous page or rows */
     int list_top;        /* with has_list_top: a list scrolled this many pixels down, within its ends */
     bool has_list_top;
+    int ha_entity;       /* ha-entities, ha-actions: the entity + 1 (0: the first) */
+    int ha_result;       /* ha-actions: the RF_HA_RES_* + 1 shown under the title (0: none) */
 } render_options_t;
 
 /* Loads config and assets from o->root and sets up the state o describes */

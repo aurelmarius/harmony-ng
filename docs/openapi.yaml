@@ -1225,6 +1225,39 @@ paths:
                       - {id: brightness_up, command: "Living lights: Dim +"}
                       - {id: brightness_down, command: "Living lights: Dim -"}
 
+  /api/ha/action:
+    post:
+      tags:
+        - Devices & Commands
+      summary: Run an exported Home Assistant entity's action
+      description: Sends ha_command for the entity and action and waits up to 2 s for Home Assistant's answer (API.md 3.11). hub_rf sends the actions picked on a remote's Home Assistant pages here. Admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              entityId: light.living
+              action: toggle
+      responses:
+        '200':
+          description: Home Assistant ran it
+          content:
+            application/json:
+              example:
+                ok: true
+                entityId: light.living
+                action: toggle
+        '400':
+          description: entityId or action missing
+        '404':
+          description: The entity is not in the catalog, or the action not in its domain
+        '502':
+          description: Home Assistant reported an error
+        '503':
+          description: No integration connected
+        '504':
+          description: No answer within 2 s
+
   /api/devices:
     get:
       tags:

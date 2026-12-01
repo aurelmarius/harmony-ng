@@ -1163,6 +1163,18 @@ device's id (`null` before the first one). User role allowed.
                {"id": "brightness_down", "command": "Living lights: Dim -"}]}]}
 ```
 
+#### `POST /api/ha/action`
+Runs an exported entity's action and waits for Home Assistant's answer, as a key from a remote
+does. `hub_rf` sends the actions picked on a remote's Home Assistant pages here
+(`HARMONY_RF_PROTOCOL.md`, `RF_MSG_HA_ACTION`); the action need not be a command on a device.
+Admin role (the Hub's own processes call it over loopback).
+
+- **Request**: `{"entityId": "light.living", "action": "toggle"}`
+- **Response**: `200` `{"ok": true, "entityId": "light.living", "action": "toggle"}`; `400` without
+  `entityId` or `action`; `404` when the entity is not in the catalog or the action not in its
+  domain; `502` Home Assistant reported an error; `503` no integration connected; `504` no answer
+  within 2 s. The error responses carry `"ok": false` and `error`.
+
 ---
 
 ## 4. Activities & Orchestration

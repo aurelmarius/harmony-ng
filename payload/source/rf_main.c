@@ -9,6 +9,7 @@
 #include "rf_config_push.h"
 #include "rf_help.h"
 #include "rf_sleep.h"
+#include "rf_ha.h"
 #include "rf_push_queue.h"
 #include "atomic_file.h"
 
@@ -125,7 +126,10 @@ void handle_rf_frame(const rf_frame_t *f) {
             /* Counts the key frames that did not arrive (rf_proto.h RF_KEY_COUNTER_OFF) */
             rf_key_note_event(slot, f->payload[RF_KEY_COUNTER_OFF], key_code, state, name);
             enqueue_remote_button(slot, name, action, dev_id);
-            if (!is_ota_busy()) rf_sleep_remote_heard(slot, 0);
+            if (!is_ota_busy()) {
+                rf_sleep_remote_heard(slot, 0);
+                rf_ha_remote_heard(slot);
+            }
 
             static uint32_t s_last_sync_ms = 0;
             uint32_t now_ms = (uint32_t)get_monotonic_ms();
@@ -160,6 +164,10 @@ void handle_rf_frame(const rf_frame_t *f) {
 
         case RF_MSG_SLEEP_REQUEST:
             rf_sleep_request(f);
+            break;
+
+        case RF_MSG_HA_ACTION:
+            rf_ha_action(f);
             break;
 
         case RF_MSG_DEVICE_CMD_REQUEST: {
@@ -233,6 +241,7 @@ void handle_rf_frame(const rf_frame_t *f) {
 
             rf_send_hub_activity_query_reply(f->seq, slot);
             rf_sleep_remote_heard(slot, 0);
+            rf_ha_remote_heard(slot);
 
             if (req_type == 0x02) {
                 rf_sync_cache_invalidate();
@@ -311,7 +320,11 @@ void handle_rf_frame(const rf_frame_t *f) {
             snprintf(vpath, sizeof(vpath), "/data/harmony/remote_slot%d_version.json", slot);
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
             printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X\n", slot, g_remote_versions[idx].sw_version, cfg_ver, caps);
-            if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
+            if (!is_ota_busy()) {
+                rf_sleep_remote_heard(slot, 1);
+                /* payload[6..7]: the Home Assistant catalog it holds (remotes with the capability) */
+                if (caps & RF_CAP_HA_ENTITIES) rf_ha_remote_reported(slot, (uint16_t)(f->payload[6] | (f->payload[7] << 8)));
+            }
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
                 rf_config_version_bump();

@@ -253,6 +253,13 @@ void handle_screen_touch_tap(int x, int y) {
         if (is_tap) ui_help_handle_tap(x, y);
         return;
     }
+    if (ui_ha_active()) {
+        if (is_tap) ui_ha_handle_tap(x, y);
+        else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) ui_ha_handle_swipe(dx, 0); /* left to right goes back */
+        else if (abs(dy) >= v_thresh && abs(dy) > abs(dx)) ui_ha_handle_swipe(0, dy);
+        else ui_ha_handle_swipe(0, 0);
+        return;
+    }
     if (ui_sleep_active()) {
         if (is_tap) ui_sleep_handle_tap(x, y);
         else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
@@ -434,6 +441,7 @@ void handle_navigation_key(int code, int value) {
     if (value == 1) { /* the Activities and Devices keys leave Help and the Sleep Timer */
         ui_help_close();
         ui_sleep_close();
+        ui_ha_close();
     }
     if (code == 364 && value == 0) {
         bool short_press = g_act_key_down_ms > 0 && !g_act_key_long_fired;

@@ -30,7 +30,9 @@ static void usage(void) {
     fprintf(stderr,
         "usage: remote_render render|sheet|compare|rasterize|font [options] -o out.png\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
-        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|not-paired|sync|\n                    help-wait|help-question|help-done|sleep|sleep-on (render; help and sleep views need --active)\n"
+        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|not-paired|sync|\n                    help-wait|help-question|help-done|sleep|sleep-on|ha-domains|ha-entities|ha-actions\n                    (render; help and sleep views need --active)\n"
+        "  --ha-entity N     ha-entities, ha-actions: the Home Assistant entity (index in data/ha_entities.json)\n"
+        "  --ha-result N     ha-actions: the answer shown under the title (rf_proto.h RF_HA_RES_*)\n"
         "  --select N        selected list row (render)\n"
         "  --active ID       running activity ID\n"
         "  --theme NAME      theme in /data/themes under the root (default classic)\n"
@@ -217,6 +219,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--no-hub")) { o.no_hub = true; }
         else if (!strcmp(a, "--link-loss")) { TAKE(); o.link_loss = atoi(v); }
         else if (!strcmp(a, "--hub-silent")) { o.hub_silent = true; }
+        else if (!strcmp(a, "--ha-entity")) { TAKE(); o.ha_entity = atoi(v) + 1; }
+        else if (!strcmp(a, "--ha-result")) { TAKE(); o.ha_result = atoi(v) + 1; }
         else if (!strcmp(a, "--sync")) { TAKE(); if (sscanf(v, "%d/%d", &o.sync_done, &o.sync_total) != 2) usage(); }
         else if (!strcmp(a, "--set")) { TAKE(); if (set_count < 16) sets[set_count++] = v; }
         else if (!strcmp(a, "--scale")) { TAKE(); scale = atoi(v) > 0 ? atoi(v) : 1; }

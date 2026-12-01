@@ -154,6 +154,132 @@
 #define RF_HELP_FAILED             0x03  /* the activity is not running, or the Hub failed */
 #define RF_HELP_NO_QUESTIONS       0x04  /* commands re-sent; no device has only a power toggle */
 
+/* Home Assistant entities (discussion #351, phase 2), only with remotes that report
+ * RF_CAP_HA_ENTITIES. The Hub keeps the entities the Home Assistant integration exports (its
+ * "HomeAssistant" device has one command per entity action); the remote shows them under that
+ * device as domains, entities and an action page laid out per domain.
+ *
+ * RF_MSG_HA_ENTITY_CHUNK, Hub -> Remote (ACK'd): one piece of one entity's text. Sent after the
+ * device command names of a config push, and alone (outside a push) when the catalog changes.
+ *   [0] entity index (0..RF_HA_ENTITIES_MAX-1), [1] entity count (0: the catalog is empty)
+ *   [2] RF_HA_DOM_* of the entity
+ *   [3] RF_HA_FIELD_* (bits 0..1), RF_HA_LAST (bit 7: the catalog's last frame; the remote
+ *       saves it)
+ *   [4] offset of the text in the field
+ *   [5..6] the catalog tag, little endian (rf_ha_tag of the Hub's catalog; never 0)
+ *   [7..10] the Home Assistant device's id, as payload[3..6] of its RF_MSG_DEVICE_LIST_CHUNK
+ *   [11..24] RF_HA_TEXT_BYTES of the text (ASCII; the rest of a short text is zero)
+ * Frame 0 (index 0, name, offset 0) starts a catalog: the remote forgets the one it had.
+ *
+ * RF_MSG_HA_ACTION, Remote -> Hub (not ACK'd; the Hub answers with RF_MSG_HA_RESULT):
+ *   [0] entity index, [1] RF_HA_ACT_*, [2..3] the tag of the catalog the remote shows,
+ *   [4] RF_HA_REPEAT when a held button sends it again, [5] the remote's request number (echoed)
+ * RF_MSG_HA_RESULT, Hub -> Remote (ACK'd): [0] entity index, [1] action, [2] RF_HA_RES_*,
+ *   [3] the request number.
+ *
+ * VERSION_REPORT payload[6..7]: the tag of the catalog the remote holds (0: none), so the Hub
+ * sends one only to a remote that does not have it. */
+#define RF_MSG_HA_ENTITY_CHUNK     0x35
+#define RF_MSG_HA_ACTION           0x36
+#define RF_MSG_HA_RESULT           0x37
+#define RF_HA_ENTITIES_MAX         64
+#define RF_HA_TEXT_BYTES           14
+#define RF_HA_FIELD_NAME           0x00
+#define RF_HA_FIELD_AREA           0x01
+#define RF_HA_LAST                 0x80
+#define RF_HA_REPEAT               0x01
+#define RF_HA_AREA_SIZE            24   /* the area name kept by the remote, with its NUL */
+
+#define RF_HA_RES_OK               0x00
+#define RF_HA_RES_OFFLINE          0x01  /* Home Assistant is not connected to the Hub */
+#define RF_HA_RES_TIMEOUT          0x02  /* Home Assistant did not answer in time */
+#define RF_HA_RES_FAILED           0x03  /* Home Assistant refused or failed the action */
+#define RF_HA_RES_UNKNOWN          0x04  /* the entity or action is not exported (any more) */
+#define RF_HA_RES_STALE            0x05  /* the remote's catalog is old: the Hub sends the new one */
+#define RF_HA_RES_BUSY             0x06  /* the previous action of this remote is still running */
+
+/* Domains and actions: the same table as the Hub's ha_bridge.c and the integration's
+ * ha_export.py. New codes go at the end, so codes keep their meaning. */
+enum {
+    RF_HA_DOM_LIGHT = 1, RF_HA_DOM_SWITCH, RF_HA_DOM_INPUT_BOOLEAN, RF_HA_DOM_COVER, RF_HA_DOM_FAN,
+    RF_HA_DOM_SCENE, RF_HA_DOM_SCRIPT, RF_HA_DOM_BUTTON, RF_HA_DOM_MEDIA_PLAYER, RF_HA_DOM_LOCK,
+    RF_HA_DOM_COUNT = RF_HA_DOM_LOCK
+};
+enum {
+    RF_HA_ACT_TOGGLE = 1, RF_HA_ACT_TURN_ON, RF_HA_ACT_TURN_OFF, RF_HA_ACT_BRIGHTNESS_UP,
+    RF_HA_ACT_BRIGHTNESS_DOWN, RF_HA_ACT_OPEN, RF_HA_ACT_STOP, RF_HA_ACT_CLOSE, RF_HA_ACT_SPEED_UP,
+    RF_HA_ACT_SPEED_DOWN, RF_HA_ACT_RUN, RF_HA_ACT_PLAY_PAUSE, RF_HA_ACT_VOLUME_UP,
+    RF_HA_ACT_VOLUME_DOWN, RF_HA_ACT_MUTE, RF_HA_ACT_LOCK, RF_HA_ACT_UNLOCK,
+    RF_HA_ACT_COUNT = RF_HA_ACT_UNLOCK
+};
+
+/* The Home Assistant domain of a code ("light"), NULL for an unknown code */
+static inline const char *rf_ha_domain_name(uint8_t code) {
+    static const char *const names[RF_HA_DOM_COUNT] = {
+        "light", "switch", "input_boolean", "cover", "fan", "scene", "script", "button", "media_player", "lock"
+    };
+    return (code >= 1 && code <= RF_HA_DOM_COUNT) ? names[code - 1] : NULL;
+}
+
+static inline uint8_t rf_ha_domain_code(const char *domain) {
+    for (uint8_t c = 1; domain && c <= RF_HA_DOM_COUNT; c++) {
+        if (strcmp(domain, rf_ha_domain_name(c)) == 0) return c;
+    }
+    return 0;
+}
+
+/* The action id ha_command sends ("toggle"), NULL for an unknown code */
+static inline const char *rf_ha_action_id(uint8_t code) {
+    static const char *const ids[RF_HA_ACT_COUNT] = {
+        "toggle", "turn_on", "turn_off", "brightness_up", "brightness_down", "open", "stop", "close",
+        "speed_up", "speed_down", "run", "play_pause", "volume_up", "volume_down", "mute", "lock", "unlock"
+    };
+    return (code >= 1 && code <= RF_HA_ACT_COUNT) ? ids[code - 1] : NULL;
+}
+
+static inline uint8_t rf_ha_action_code(const char *id) {
+    for (uint8_t c = 1; id && c <= RF_HA_ACT_COUNT; c++) {
+        if (strcmp(id, rf_ha_action_id(c)) == 0) return c;
+    }
+    return 0;
+}
+
+/* A held button sends these again (Dim, Speed and Volume); the others once */
+static inline int rf_ha_action_repeats(uint8_t code) {
+    return code == RF_HA_ACT_BRIGHTNESS_UP || code == RF_HA_ACT_BRIGHTNESS_DOWN || code == RF_HA_ACT_SPEED_UP ||
+           code == RF_HA_ACT_SPEED_DOWN || code == RF_HA_ACT_VOLUME_UP || code == RF_HA_ACT_VOLUME_DOWN;
+}
+
+/* The actions of a domain, in the Hub's order; returns their count (0 for an unknown domain) */
+static inline int rf_ha_domain_actions(uint8_t dom, const uint8_t **out) {
+    static const uint8_t onoff[] = { RF_HA_ACT_TOGGLE, RF_HA_ACT_TURN_ON, RF_HA_ACT_TURN_OFF };
+    static const uint8_t light[] = { RF_HA_ACT_TOGGLE, RF_HA_ACT_TURN_ON, RF_HA_ACT_TURN_OFF,
+                                     RF_HA_ACT_BRIGHTNESS_UP, RF_HA_ACT_BRIGHTNESS_DOWN };
+    static const uint8_t cover[] = { RF_HA_ACT_OPEN, RF_HA_ACT_STOP, RF_HA_ACT_CLOSE };
+    static const uint8_t fan[] = { RF_HA_ACT_TOGGLE, RF_HA_ACT_TURN_ON, RF_HA_ACT_TURN_OFF,
+                                   RF_HA_ACT_SPEED_UP, RF_HA_ACT_SPEED_DOWN };
+    static const uint8_t run[] = { RF_HA_ACT_RUN };
+    static const uint8_t media[] = { RF_HA_ACT_PLAY_PAUSE, RF_HA_ACT_VOLUME_UP, RF_HA_ACT_VOLUME_DOWN,
+                                     RF_HA_ACT_MUTE, RF_HA_ACT_TURN_ON, RF_HA_ACT_TURN_OFF };
+    static const uint8_t lock[] = { RF_HA_ACT_LOCK, RF_HA_ACT_UNLOCK };
+    const uint8_t *a = NULL;
+    int n = 0;
+#define RF_HA_SET(arr) do { a = arr; n = (int)sizeof(arr); } while (0)
+    switch (dom) {
+        case RF_HA_DOM_LIGHT: RF_HA_SET(light); break;
+        case RF_HA_DOM_SWITCH: case RF_HA_DOM_INPUT_BOOLEAN: RF_HA_SET(onoff); break;
+        case RF_HA_DOM_COVER: RF_HA_SET(cover); break;
+        case RF_HA_DOM_FAN: RF_HA_SET(fan); break;
+        case RF_HA_DOM_SCENE: case RF_HA_DOM_SCRIPT: case RF_HA_DOM_BUTTON: RF_HA_SET(run); break;
+        case RF_HA_DOM_MEDIA_PLAYER: RF_HA_SET(media); break;
+        case RF_HA_DOM_LOCK: RF_HA_SET(lock); break;
+        default: break;
+    }
+#undef RF_HA_SET
+    if (out) *out = a;
+    return n;
+}
+
 /* VERSION_REPORT payload[4]: what the remote's software understands (older remotes send 0) */
 #define RF_CAP_ACT_DEVICES         0x01  /* RF_MSG_ACT_DEVICES_CHUNK */
 #define RF_CAP_LONG_NAMES          0x02  /* RF_MSG_NAME_TAIL_CHUNK */
@@ -165,6 +291,7 @@
 #define RF_CAP_BUTTON_ICONS        0x80  /* stores and ACKs RF_MSG_BUTTON_ICON */
 /* VERSION_REPORT payload[5]: the second byte of the capabilities (older remotes send 0) */
 #define RF_CAP_SLEEP_TIMER         0x0100  /* the Sleep Timer screen: button list atype RF_ATYPE_SLEEP_MENU, RF_MSG_SLEEP_* */
+#define RF_CAP_HA_ENTITIES         0x0200  /* Home Assistant entities: RF_MSG_HA_*, the catalog tag in VERSION_REPORT [6..7] */
 #define RF_WARMUP_STEPS_MAX        4     /* Warmup steps per start sequence (one per device, longest first) */
 
 /* Screen timeout of the remote settings, in seconds: 0 kept the screen on (and the remote awake)
@@ -218,14 +345,14 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 }
 
 /* Helper: validate received frame. A new message type must be added here (the last one is
-   RF_MSG_SLEEP_STATUS), or the remote drops it before any handler sees it. */
+   RF_MSG_HA_RESULT), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && raw[2] == 0x12) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_SLEEP_STATUS) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_HA_RESULT) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -235,7 +362,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             uint8_t t = raw[3];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_SLEEP_STATUS) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_HA_RESULT) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

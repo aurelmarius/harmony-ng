@@ -804,6 +804,31 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Route: POST /api/ha/action {"entityId", "action"}: runs an exported entity's action and waits
+     * for Home Assistant's answer (hub_rf sends the remotes' Home Assistant pages here) */
+    if (strcmp(clean_path, "/api/ha/action") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *req_j = (body && body[0]) ? cJSON_Parse(body) : NULL;
+        const cJSON *jk = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "entityId") : NULL;
+        const cJSON *ja = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "action") : NULL;
+        if (!cJSON_IsString(jk) || !jk->valuestring[0] || !cJSON_IsString(ja) || !ja->valuestring[0]) {
+            cJSON_Delete(req_j);
+            send_json_error(client_fd, 400, "entityId and action are required");
+            close(client_fd);
+            return 1;
+        }
+        int rc = ha_bridge_send(jk->valuestring, ja->valuestring, 1);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", rc == 0);
+        cJSON_AddStringToObject(resp, "entityId", jk->valuestring);
+        cJSON_AddStringToObject(resp, "action", ja->valuestring);
+        if (rc != 0) cJSON_AddStringToObject(resp, "error", ha_bridge_strerror(rc) ? ha_bridge_strerror(rc) : "failed");
+        cJSON_Delete(req_j);
+        send_cjson_resp(client_fd, rc == 0 ? 200 : ha_bridge_http_code(rc) ? ha_bridge_http_code(rc) : 500, resp);
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: GET /api/inventory */
     if (strcmp(clean_path, "/api/inventory") == 0 && strcmp(method, "GET") == 0) {
         cfg_snap_t *snap = NULL;

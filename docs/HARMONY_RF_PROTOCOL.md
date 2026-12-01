@@ -264,6 +264,9 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x32` | `RF_MSG_BUTTON_ICON` | Hub -> Remote | The icon of an on-screen button, right after its `RF_MSG_BUTTON_LIST_CHUNK` (ACK'd); only for remotes that report `RF_CAP_BUTTON_ICONS` |
 | `0x33` | `RF_MSG_SLEEP_REQUEST` | Remote -> Hub | Sleep Timer: start, cancel or ask about the Hub's sleep timer (issue #338) |
 | `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
+| `0x35` | `RF_MSG_HA_ENTITY_CHUNK` | Hub -> Remote | Home Assistant: one piece of one exported entity's name or area (ACK'd); in the config push after the device command names, and alone when the catalog changes; only to remotes that report `RF_CAP_HA_ENTITIES` |
+| `0x36` | `RF_MSG_HA_ACTION` | Remote -> Hub | Home Assistant: run an entity's action (not ACK'd; answered with `RF_MSG_HA_RESULT`) |
+| `0x37` | `RF_MSG_HA_RESULT` | Hub -> Remote | Home Assistant: the answer to `RF_MSG_HA_ACTION` (ACK'd) |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -287,6 +290,10 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x01` (`RF_CAP_SLEEP_TIMER`, `0x0100`): has the Sleep Timer screen: understands
     `RF_ATYPE_SLEEP_MENU` in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x05`) and
     `RF_MSG_SLEEP_STATUS`
+  - `0x02` (`RF_CAP_HA_ENTITIES`, `0x0200`): has the Home Assistant pages: understands
+    `RF_MSG_HA_ENTITY_CHUNK` and `RF_MSG_HA_RESULT`, and sends `payload[6..7]`
+- `payload[6..7]`: Remotes with `RF_CAP_HA_ENTITIES`: the tag of the Home Assistant catalog they
+  hold, little endian (0: none). Older remotes send a 6-byte report.
 
   The Hub stores both bytes as one 16-bit `caps`.
 
@@ -382,6 +389,62 @@ keeps the end in wall-clock time and drops the icon itself when it is reached.
 - `payload[0]`: `0x00` no timer runs, `0x01` a timer runs, `0x02` refused: no activity runs (or it
   is being stopped), `0x03` the Hub failed
 - `payload[1..2]`: Minutes left while a timer runs, little endian, rounded up
+
+#### Home Assistant entities: `RF_MSG_HA_ENTITY_CHUNK` (`0x35`), `RF_MSG_HA_ACTION` (`0x36`), `RF_MSG_HA_RESULT` (`0x37`)
+The entities the Home Assistant integration exports to the Hub (API.md 3.11) shown on the remote
+(discussion #351, phase 2). A remote without `RF_CAP_HA_ENTITIES` gets none of these frames and
+shows the Home Assistant device's command list, as before. `hub_rf` reads the catalog from the
+daemon's `config/ha_catalog.json` (`payload/source/rf_ha.c`); the remote keeps it in
+`/data/ha_entities.json` (`payload/source/remote/remote_ui_ha.c`).
+
+`RF_MSG_HA_ENTITY_CHUNK` (Hub -> Remote, ACK'd), one piece of one entity's text:
+- `payload[0]`: entity index (0..63); `payload[1]`: entity count (0: the catalog is empty)
+- `payload[2]`: domain code `RF_HA_DOM_*`: 1 `light`, 2 `switch`, 3 `input_boolean`, 4 `cover`,
+  5 `fan`, 6 `scene`, 7 `script`, 8 `button`, 9 `media_player`, 10 `lock`
+- `payload[3]`: bits 0..1 the field (0 name, 1 area); bit 7 `RF_HA_LAST`, the catalog's last frame
+  (the remote saves the catalog then)
+- `payload[4]`: offset of the piece in the field
+- `payload[5..6]`: the catalog tag, little endian: a CRC-16 of the device id and every entity's
+  domain, key, name and area; never 0 with entities, 0 for an empty catalog
+- `payload[7..10]`: the Home Assistant device's id, the 4 bytes of its `RF_MSG_DEVICE_LIST_CHUNK`
+- `payload[11..24]`: 14 bytes of the text, ASCII (the Hub drops the accents of Latin letters and
+  sends other characters as `?`); the rest of a short piece is zero
+
+The frame with index 0, field name and offset 0 starts a catalog: the remote forgets the one it
+had. An entity is one name frame (also for an empty name) and, when it has an area, area frames;
+a name is at most 39 characters, an area 23. An empty catalog is one frame with count 0 and tag 0.
+
+When it is sent: in every config push, after the device command names; alone when the file
+changes, and to a remote whose `RF_MSG_VERSION_REPORT` names another tag (one that does not report
+yet after a `hub_rf` start gets it once). A frame the remote does not acknowledge (three tries)
+stops the send; it is sent again when the remote is heard. While a config push runs nothing is
+sent alone.
+
+The remote shows the entities when the Home Assistant device is opened (the device list, or a
+device row of an activity card): the domains that have entities, a domain's entities (with their
+area), and an entity's action page laid out per domain. The action ids and the order are the
+Hub's table (API.md 3.11); the remote and the Hub share it in `rf_proto.h`
+(`rf_ha_domain_actions`), so the catalog carries no action names.
+
+`RF_MSG_HA_ACTION` (Remote -> Hub, not ACK'd):
+- `payload[0]`: entity index; `payload[1]`: action code `RF_HA_ACT_*` (1 `toggle`, 2 `turn_on`,
+  3 `turn_off`, 4 `brightness_up`, 5 `brightness_down`, 6 `open`, 7 `stop`, 8 `close`,
+  9 `speed_up`, 10 `speed_down`, 11 `run`, 12 `play_pause`, 13 `volume_up`, 14 `volume_down`,
+  15 `mute`, 16 `lock`, 17 `unlock`)
+- `payload[2..3]`: the tag of the catalog the remote shows
+- `payload[4]`: bit 0 `RF_HA_REPEAT`, a held button sending it again (only Dim, Speed and Volume
+  repeat; the remote repeats every 350 ms after 450 ms held)
+- `payload[5]`: the remote's request number, echoed in the answer
+
+The Hub runs it with `POST /api/ha/action` on a worker thread (never on the RF receive thread),
+which waits up to 2 s for Home Assistant, and answers with `RF_MSG_HA_RESULT` (Hub -> Remote,
+ACK'd): `payload[0]` entity index, `payload[1]` action, `payload[2]` result, `payload[3]` the
+request number. Results: `0x00` done, `0x01` Home Assistant not connected, `0x02` no answer in
+time, `0x03` Home Assistant failed it, `0x04` not exported (or the action is not one of the
+domain's, or a held action that does not repeat), `0x05` the remote's catalog is old (its tag is
+not the Hub's: the Hub sends the catalog again), `0x06` busy (an action of this remote is still
+running; a held repeat that arrives then is dropped without an answer). The remote shows the
+result under the title and shows "Hub not answering" when nothing comes within 4 s.
 
 #### `RF_MSG_SETTINGS_PUSH` (`0x0E`)
 Hub -> remote, 24 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`) and read by

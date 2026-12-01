@@ -154,6 +154,34 @@ bool ui_sleep_timer_running(void);
 /* The renderer: the screen in a given state, without the Hub */
 void ui_sleep_preview(bool active, int minutes_left, int sel);
 
+/* Home Assistant entities (remote_ui_ha.c, discussion #351): the catalog the Hub sends
+ * (RF_MSG_HA_ENTITY_CHUNK, kept in /data/ha_entities.json) and the screens that show it in
+ * place of the Home Assistant device's command list */
+void remote_ha_load(void);
+void remote_ha_on_chunk(const rf_frame_t *f);
+/* The catalog's tag for the VERSION_REPORT (0: none) and its entity count */
+uint16_t remote_ha_tag(void);
+int remote_ha_count(void);
+/* The device (an index into g_rf_devices) is the Home Assistant device and has entities */
+bool remote_ha_is_device(int dev);
+/* Opens the screens for that device; false when it is not the Home Assistant device */
+bool ui_ha_open(int dev);
+void ui_ha_close(void);
+/* One level up (closes from the first level) */
+void ui_ha_back(void);
+bool ui_ha_active(void);
+void ui_ha_on_result(const rf_frame_t *f);
+void ui_ha_tick(uint64_t now);
+void render_ha(void);
+void render_list_scrollbar_ha(void);
+bool ui_ha_handle_key(int code);
+void ui_ha_handle_tap(int x, int y);
+void ui_ha_handle_swipe(int dx, int dy);
+/* The renderer and tests: a level (0 domains, 1 entities, 2 actions of entity) without the Hub,
+ * and what the screen shows (level 0 closed, 1 domains, 2 entities, 3 actions) */
+void ui_ha_preview(int dev, int level, int entity, int sel, int result);
+void ui_ha_state(int *level, int *sel, int *entity);
+
 #ifdef __cplusplus
 }
 #endif
