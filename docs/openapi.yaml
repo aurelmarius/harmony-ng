@@ -175,6 +175,8 @@ paths:
           update_channel: {reply: ack, fields: [channel, pr, branch], description: "As POST /api/update-channel (admin; development channels refused while authentication is off)"}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
+          ha_catalog: {reply: ack, fields: [entities], description: "Home Assistant entities (API.md 3.11, 10.7e): replaces the catalog, at most 64 entities {key, domain, name, area}; admin; this client then receives ha_command. The ack carries count and max"}
+          ha_command_result: {reply: ack, fields: [requestId, ok, error], description: "The answer to an ha_command; only from the client that sent the catalog (403 otherwise)"}
         pushed:
           activity_state:
             example: {type: activity_state, seq: 17, ts: 1762387200, activity: "123456", state: 2, stateName: running, busy: false, sending: true, queued: null}
@@ -204,11 +206,14 @@ paths:
           update_state:
             description: A firmware update started, failed, the services restart after it, or the state is idle again (as in GET /api/update-status). update_run (the id of the apply, one per apply) is present while the Hub has a record of the last apply, so the same failure twice is two events; update_target is present only while restarting, update_error only when failed. The hub object of the snapshot carries the same fields.
             example: {type: update_state, seq: 59, ts: 1762387270, updating: false, update_state: failed, update_run: 6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61, update_error: "[-] Update refused: no valid release signature. Nothing was changed."}
+          ha_command:
+            description: "A command of the Home Assistant device (API.md 3.11), to the client that sent ha_catalog only: not on the event bus, no seq. Answer with ha_command_result"
+            example: {type: ha_command, requestId: 17, key: light.living, action: toggle, ts: 1762387280}
           snapshot:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, ha_entities], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -244,7 +249,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, ha_entities]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1204,6 +1209,33 @@ paths:
                         raw: "0000 006d 0022 0002 0155 00aa ..."
                         port: 7
                         repeats: 3
+
+  /api/ha/catalog:
+    get:
+      tags:
+        - Devices & Commands
+      summary: Home Assistant entities exported by the integration
+      description: The catalog the ha-harmony-ng integration sent (ha_catalog over the WebSocket, API.md 3.11), with each action's command name on the device of type homeassistant. connected is true while the client that sent it is connected. User role allowed.
+      responses:
+        '200':
+          description: The catalog
+          content:
+            application/json:
+              example:
+                connected: true
+                count: 1
+                max: 64
+                entities:
+                  - key: light.living
+                    domain: light
+                    name: Living lights
+                    area: Living
+                    actions:
+                      - {id: toggle, command: "Living lights: Toggle"}
+                      - {id: turn_on, command: "Living lights: On"}
+                      - {id: turn_off, command: "Living lights: Off"}
+                      - {id: brightness_up, command: "Living lights: Dim +"}
+                      - {id: brightness_down, command: "Living lights: Dim -"}
 
   /api/devices:
     get:

@@ -191,6 +191,7 @@ build_daemon() {
         payload/source/orchestrator_queue.c \
         payload/source/hub_mqtt.c \
         payload/source/hub_mqtt_ha.c \
+        payload/source/ha_bridge.c \
         payload/source/hub_ws.c \
         payload/source/hub_ntp.c \
         payload/source/resource_cache.c \

@@ -32,6 +32,7 @@
 #include <netinet/in.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include "ha_bridge.h"
 
 /* The IR port mask of a device (its controlPort, 0..7), or all ports when it has none */
 static uint8_t device_ir_ports(const char *dev_id) {
@@ -787,6 +788,20 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
     (void)query;
     (void)req;
 
+    /* Route: GET /api/ha/catalog: the Home Assistant entities the integration exported
+     * (ha_bridge.h), with each action's command name on the "homeassistant" device */
+    if (strcmp(clean_path, "/api/ha/catalog") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *cat = ha_bridge_catalog_json();
+        if (!cat) {
+            send_json_error(client_fd, 500, "Out of memory");
+        } else {
+            send_cjson_resp(client_fd, 200, cat);
+            cJSON_Delete(cat);
+        }
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: GET /api/inventory */
     if (strcmp(clean_path, "/api/inventory") == 0 && strcmp(method, "GET") == 0) {
         cfg_snap_t *snap = NULL;
@@ -1002,11 +1017,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(resp, "ok", rc == 0);
         if (dev_id[0]) cJSON_AddStringToObject(resp, "deviceId", dev_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
-        if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
+        if (rc != 0) cJSON_AddStringToObject(resp, "error", ha_bridge_strerror(rc) ? ha_bridge_strerror(rc) :
+                                                          rc == HW_ERR_QUEUE_FULL ? "send queue full" :
                                                           rc == -6 ? "The device has no command of that name" :
                                                           rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
                                                           "IR transmit failed");
-        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_TRANSPORT_OFF ? 409 : 500, resp);
+        send_cjson_resp(client_fd, rc == 0 ? 200 : ha_bridge_http_code(rc) ? ha_bridge_http_code(rc) :
+                                   rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_TRANSPORT_OFF ? 409 : 500, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
