@@ -993,7 +993,9 @@
     "sleep_timer_dev_opt",
     "sleep_timer_left",
     "sleep_timer_failed",
-    "sleep_timer_menu_opt"
+    "sleep_timer_menu_opt",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ],
   "fr": [
     "map_action_help",
@@ -1988,7 +1990,9 @@
     "sleep_timer_dev_opt",
     "sleep_timer_left",
     "sleep_timer_failed",
-    "sleep_timer_menu_opt"
+    "sleep_timer_menu_opt",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ],
   "nl": [
     "map_action_help",
@@ -2983,7 +2987,9 @@
     "sleep_timer_dev_opt",
     "sleep_timer_left",
     "sleep_timer_failed",
-    "sleep_timer_menu_opt"
+    "sleep_timer_menu_opt",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ],
   "es": [
     "map_action_help",
@@ -3978,7 +3984,9 @@
     "sleep_timer_dev_opt",
     "sleep_timer_left",
     "sleep_timer_failed",
-    "sleep_timer_menu_opt"
+    "sleep_timer_menu_opt",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ],
   "it": [
     "map_action_help",
@@ -4973,6 +4981,8 @@
     "sleep_timer_dev_opt",
     "sleep_timer_left",
     "sleep_timer_failed",
-    "sleep_timer_menu_opt"
+    "sleep_timer_menu_opt",
+    "ha_not_set_up",
+    "ha_entities_commands"
   ]
 }

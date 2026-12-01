@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #include "../payload/source/cJSON.h"
 #include "../payload/source/ha_bridge.h"
@@ -225,16 +227,43 @@ int main(void) {
     CHECK(find_cmd(dev, "Movie: Run"));
     CHECK(find_cmd(dev, "Lamp: On"));               /* the first Lamp */
     CHECK(find_cmd(dev, "Lamp (Hall): On"));        /* the second, by its area */
-    CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, "home") == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, HA_DEVICE_ICON) == 0);
     CHECK(ha_bridge_merge_device(root) == 0);       /* in step: nothing to save */
-    /* a device made before the icon gets it; one the user picked stays */
+    /* a device made before the icon gets it, and so does one with the first test build's "home";
+     * one the user picked stays */
     cJSON_DeleteItemFromObject((cJSON *)dev, "icon");
     CHECK(ha_bridge_merge_device(root) == 1);
-    CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, "home") == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, HA_DEVICE_ICON) == 0);
+    cJSON_ReplaceItemInObject((cJSON *)dev, "icon", cJSON_CreateString("home"));
+    CHECK(ha_bridge_merge_device(root) == 1);
+    CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, HA_DEVICE_ICON) == 0);
     cJSON_ReplaceItemInObject((cJSON *)dev, "icon", cJSON_CreateString("light"));
     CHECK(ha_bridge_merge_device(root) == 0);
     CHECK(strcmp(cJSON_GetObjectItem(dev, "icon")->valuestring, "light") == 0);
     printf("[+] device created with its commands\n");
+
+    /* the icon's file: written once, a PNG, left alone when it is already there */
+    {
+        char dir[] = "/tmp/test_ha_icon_XXXXXX";
+        CHECK(mkdtemp(dir) != NULL);
+        char sub[600], file[700];
+        snprintf(sub, sizeof(sub), "%s/icons", dir);
+        CHECK(ha_bridge_write_icon(sub) == 0);
+        snprintf(file, sizeof(file), "%s/%s", sub, HA_DEVICE_ICON);
+        size_t len = 0;
+        const unsigned char *png = ha_bridge_icon_png(&len);
+        CHECK(len > 100 && len <= 16384 && memcmp(png, "\x89PNG", 4) == 0);
+        struct stat st;
+        CHECK(stat(file, &st) == 0 && (size_t)st.st_size == len);
+        time_t first = st.st_mtime;
+        CHECK(ha_bridge_write_icon(sub) == 0);
+        CHECK(stat(file, &st) == 0 && st.st_mtime == first);
+        CHECK(ha_bridge_write_icon("") == -1);
+        unlink(file);
+        rmdir(sub);
+        rmdir(dir);
+    }
+    printf("[+] icon written\n");
 
     /* 6. A long name is cut so the command name fits the senders' 64 bytes */
     {

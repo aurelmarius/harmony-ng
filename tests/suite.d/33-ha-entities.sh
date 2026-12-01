@@ -5,3 +5,4 @@ build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recov
     -o "$BUILD_DIR/test_ha_bridge" "$SCRIPT_DIR/test_ha_bridge.c" "$REPO_ROOT/payload/source/ha_bridge.c" \
     "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_ha_bridge"
 python3 "$SCRIPT_DIR/test_ha_entities_api.py"
+python3 "$SCRIPT_DIR/test_ha_icon_png.py"
