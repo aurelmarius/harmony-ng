@@ -316,7 +316,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
           ? Object.entries(dev.config).map(([k, v]) => `${k}: ${secretKeys.has(k) ? '••••' : v}`).join(', ') : '';
         detailsEl.textContent = tf('studio_plugin_details_line', { plugin: pluginId, config: cfgSummary ? ' • (' + cfgSummary + ')' : '', name: dev.name || dev.id });
       } else {
-        detailsEl.textContent = tf('studio_device_details_line', { type: dev.type || t('device_type_appliance'), brand: dev.manufacturer || t('unknown'), model: dev.model || t('unknown') });
+        /* a combined device's own type (Combined), not the one of the transport picked in the studio */
+        detailsEl.textContent = tf('studio_device_details_line', { type: (dev.combined || dev).type || t('device_type_appliance'), brand: dev.manufacturer || t('unknown'), model: dev.model || t('unknown') });
       }
     }
     if (countEl) countEl.textContent = (dev.commands || []).length;
@@ -482,6 +483,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const editIcn = document.getElementById('editDevIcon');
     if (editName) editName.value = dev.name || '';
     if (editType) {
+      /* the Home Assistant device's type is the integration's: not shown, the Hub refuses a change */
+      if (editType.parentElement) editType.parentElement.style.display = dev.type === 'HomeAssistant' ? 'none' : '';
       editType.disabled = true;
       editType.title = t('plg_type_locked');
       if (dev.combined) {
@@ -565,6 +568,75 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     this.updateStudioAddPanels(dev);
   }
 
+  /* The Home Assistant panel in place of the add panels: whether the integration is connected,
+     how many entities it exports; on a combined device, a picker that adds an exported entity's
+     action as a command on the "ha" transport */
+  async renderHaPanel(dev) {
+    const panel = document.getElementById('addModeHa');
+    if (!panel) return;
+    const full = dev.combined || dev;
+    const cat = await this.client.getHaCatalog(true).catch(() => null);
+    if (!cat) {
+      panel.innerHTML = `<div class="muted mini">${t('ha_not_supported')}</div>`;
+      return;
+    }
+    const ents = cat.entities || [];
+    const state = cat.connected ? `<span class="badge ok mini">${t('connected')}</span>`
+      : `<span class="badge bad mini">${t('disconnected')}</span>`;
+    let html = `<div style="display: flex; gap: 8px; align-items: center; margin-bottom: 8px;">
+        <strong>${t('home_assistant')}</strong>${state}
+        <span class="muted mini">${escapeHtml(tf('ha_entities_exported', { count: ents.length }))}</span></div>
+      <div class="muted mini" style="margin-bottom: 8px;">${t(full.type === 'HomeAssistant' ? 'ha_cmds_from_integration' : 'ha_combined_hint')}</div>`;
+    if (full.type !== 'HomeAssistant') {
+      if (!ents.length) {
+        html += `<div class="muted mini">${t('ha_none_exported')}</div>`;
+      } else {
+        const opts = ents.map(e => (e.actions || []).map(a =>
+          `<option value="${escapeHtml(e.key + '|' + a.id)}" data-label="${escapeHtml(a.command)}">${escapeHtml(a.command)}</option>`).join('')).join('');
+        html += `<div style="display: flex; flex-direction: column; gap: 6px;">
+            <label class="mini" for="haAddPick">${t('ha_pick_action')}</label>
+            <select id="haAddPick" class="input">${opts}</select>
+            <label class="mini" for="haAddName">${t('command_name')}</label>
+            <input id="haAddName" class="input" type="text" maxlength="63">
+            <button type="button" id="haAddBtn" class="btn btn-sm btn-primary">${t('ha_add_cmd')}</button>
+          </div>`;
+      }
+    }
+    panel.innerHTML = html;
+    const pick = document.getElementById('haAddPick');
+    const nameIn = document.getElementById('haAddName');
+    if (pick && nameIn) {
+      const fillName = () => { nameIn.value = pick.selectedOptions[0]?.getAttribute('data-label') || ''; };
+      fillName();
+      pick.addEventListener('change', fillName);
+      document.getElementById('haAddBtn')?.addEventListener('click', async () => {
+        const [entityId, action] = (pick.value || '').split('|');
+        const name = nameIn.value.trim();
+        if (!entityId || !action || !name) return;
+        try {
+          await this.client.saveHaCommand({ deviceId: full.id, name, entityId, action });
+          showToast(t('ha_cmd_added'), 'success');
+          await this.refreshData();
+          this.renderIrView();
+        } catch (err) {
+          alert(t('save_failed', 'Save failed: ') + err.message);
+        }
+      });
+    }
+  }
+
+  async renameHaCommand(dev, c) {
+    const name = (window.prompt(t('ha_rename_prompt'), c.name) || '').trim();
+    if (!name || name === c.name) return;
+    try {
+      await this.client.saveHaCommand({ deviceId: (dev.combined || dev).id, name, oldName: c.name });
+      await this.refreshData();
+      this.renderIrView();
+    } catch (err) {
+      alert(t('save_failed', 'Save failed: ') + err.message);
+    }
+  }
+
   renderStudioCommandsList(dev) {
     const listEl = document.getElementById('curDevCmdsList');
     if (!listEl) return;
@@ -577,21 +649,28 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     }
 
     const isBt = (dev.type === 'BT' || dev.type === 'Bluetooth' || dev.isBt);
+    /* the integration's device: every command is on the "ha" transport */
+    const haDevice = (dev.combined || dev).type === 'HomeAssistant';
 
     listEl.innerHTML = cmds.map(c => {
       const isLocked = isBt && (c.name === 'Connect' || c.name === 'Disconnect');
+      const isHa = haDevice || c.transport === 'ha';
+      /* an exported command comes back with the next catalog: only one whose entity left the export goes */
+      const noDelete = isLocked || (haDevice && !c.unavailable);
       return `
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-card); border-radius: var(--radius-sm); margin-bottom: 4px; border: 1px solid var(--border);">
           <div style="display: flex; align-items: center; gap: 6px;">
             <strong style="font-size: 13px; color: var(--text-main);">${escapeHtml(c.name)}</strong>
-            ${dev.combined && c.transport ? `<span class="badge subtle mini" style="font-size: 10px;" translate="no">${escapeHtml(c.transport.toUpperCase())}</span>` : ''}
+            ${(dev.combined && c.transport) || isHa ? `<span class="badge subtle mini" style="font-size: 10px;" translate="no">${escapeHtml((isHa ? 'ha' : c.transport).toUpperCase())}</span>` : ''}
             ${isLocked ? `<span class="badge subtle mini" style="font-size: 10px;">${t('badge_locked')}</span>` : ''}
+            ${isHa && c.unavailable ? `<span class="badge bad mini" style="font-size: 10px;" title="${escapeHtml(t('ha_unavailable_title'))}">${t('ha_unavailable')}</span>` : ''}
+            ${isHa && c.entityId ? `<span class="muted mini" translate="no">${escapeHtml(c.entityId)}</span>` : ''}
             ${irAltBadgeHtml(c, dev.config)}
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             <button type="button" class="btn btn-xs btn-secondary btn-studio-test" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" title="${escapeHtml(t('send_command_title'))}">▶ ${t('test')}</button>
             <button type="button" class="btn btn-xs btn-ghost btn-studio-edit" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" title="${escapeHtml(t('edit_command_title'))}">✎ ${t('edit')}</button>
-            ${isLocked ? '' : `<button type="button" class="btn btn-xs btn-ghost btn-studio-del" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" style="color: var(--danger);" title="${escapeHtml(t('delete_command_title'))}">✕</button>`}
+            ${noDelete ? '' : `<button type="button" class="btn btn-xs btn-ghost btn-studio-del" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" style="color: var(--danger);" title="${escapeHtml(t('delete_command_title'))}">✕</button>`}
           </div>
         </div>
       `;
@@ -649,6 +728,11 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
      editor would show it as a command of another transport and save it there, dropping its own
      fields. Returns whether it opened. */
   editStudioCommand(dev, c) {
+    /* a Home Assistant command: only its name changes, its entity and action stay */
+    if ((dev.combined || dev).type === 'HomeAssistant' || c.transport === 'ha') {
+      this.renameHaCommand(dev, c);
+      return true;
+    }
     const combined = dev.combined;
     if (combined && c.transport && !(combined.transports || []).includes(c.transport)) {
       showToast(tf('combined_tick_to_edit', { transport: this.transportLabel(c.transport, combined) }), 'warning', 6000);
@@ -911,6 +995,21 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
   updateStudioAddPanels(dev) {
     if (!dev) return;
+    /* Home Assistant (the device of the integration, or the "ha" transport of a combined device):
+       its commands come from the integration, so no learning, database or code panels */
+    const isHa = dev.type === 'HomeAssistant';
+    const pHa = document.getElementById('addModeHa');
+    if (pHa) pHa.style.display = isHa ? 'block' : 'none';
+    if (isHa) {
+      for (const id of ['netAddTabsRow', 'addModeNet', 'irAddTabsRow', 'btAddTabsRow', 'mqttAddTabsRow', 'pluginAddTabsRow',
+        'addModeLearn', 'addModeDb', 'addModePaste', 'addModeBtPresets', 'addModeBtCustom', 'addModeMqtt',
+        'addModePluginPresets', 'addModePluginCustom']) {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      }
+      this.renderHaPanel(dev);
+      return;
+    }
     const isNet = this.isNetDevice(dev);
     const netTabsRow = document.getElementById('netAddTabsRow');
     const pNet = document.getElementById('addModeNet');
@@ -1187,7 +1286,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
   netSelectedDevice() {
     const devs = this.inventory?.devices || [];
-    const dev = devs.find(d => String(d.id) === String(this.selectedDeviceId)) || null;
+    // The studio's device is the one in manageDeviceSelect; selectedDeviceId
+    // is the device of the Devices tab, not the studio's.
+    const devId = document.getElementById('manageDeviceSelect')?.value || this.selectedDeviceId;
+    const dev = devs.find(d => String(d.id) === String(devId)) || null;
     return dev ? this.studioView(dev) : null;
   }
 
@@ -1411,8 +1513,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     this.studioTransports = this.studioTransports || {};
     const list = dev.transports && dev.transports.length ? dev.transports : ['ir'];
     const picked = this.studioTransports[String(dev.id)];
-    const tr = list.includes(transport) ? transport : (list.includes(picked) ? picked : list[0]);
-    const types = { ir: 'IR', bt: 'BT', http: 'HTTP', tcp: 'TCP', mqtt: 'MQTT', plugin: dev.plugin ? `plugin:${dev.plugin}` : 'IR' };
+    /* "ha" opens the Home Assistant picker before the device lists it: its first command adds it */
+    const usable = x => list.includes(x) || x === 'ha';
+    const tr = usable(transport) ? transport : (usable(picked) ? picked : list[0]);
+    const types = { ir: 'IR', bt: 'BT', http: 'HTTP', tcp: 'TCP', mqtt: 'MQTT', plugin: dev.plugin ? `plugin:${dev.plugin}` : 'IR', ha: 'HomeAssistant' };
     const conn = (tr === 'http' || tr === 'tcp') && dev[tr] ? dev[tr] : {};
     return {
       ...dev, ...conn,
@@ -1430,7 +1534,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       const p = (this.installedPlugins || []).find(x => x.id === dev?.plugin);
       return p?.device_definition?.display_name || p?.name || dev?.plugin || t('combined_plugin_lbl');
     }
-    return t({ ir: 'trans_ir', bt: 'trans_bt', http: 'trans_http', tcp: 'trans_tcp', mqtt: 'trans_mqtt' }[tr] || 'trans_ir');
+    return t({ ir: 'trans_ir', bt: 'trans_bt', http: 'trans_http', tcp: 'trans_tcp', mqtt: 'trans_mqtt', ha: 'trans_ha' }[tr] || 'trans_ir');
   }
 
   /* The transport buttons above the add panels, and the transport list / convert button in the
@@ -1441,9 +1545,12 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (row) row.style.display = combined ? 'flex' : 'none';
     const btns = document.getElementById('combinedTransportBtns');
     if (btns && combined) {
-      btns.innerHTML = (fullDev.transports || []).map(tr =>
+      const trs = fullDev.transports || [];
+      btns.innerHTML = trs.map(tr =>
         `<button type="button" class="btn btn-xs ${tr === view.transport ? 'btn-primary' : 'btn-ghost'} btn-combined-tr" data-tr="${escapeHtml(tr)}">${escapeHtml(this.transportLabel(tr, fullDev))}</button>`
-      ).join('');
+      ).join('') + (trs.includes('ha') ? '' :
+        /* Home Assistant commands come from the integration's exported entities: the picker adds them */
+        `<button type="button" class="btn btn-xs ${view.transport === 'ha' ? 'btn-primary' : 'btn-ghost'} btn-combined-tr" data-tr="ha">+ ${escapeHtml(this.transportLabel('ha', fullDev))}</button>`);
       btns.querySelectorAll('.btn-combined-tr').forEach(b => b.addEventListener('click', () => {
         this.studioTransports[String(fullDev.id)] = b.getAttribute('data-tr');
         this.updateStudioDeviceView();
@@ -1452,7 +1559,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const box = document.getElementById('devTransportsBox');
     if (box) box.style.display = combined ? 'block' : 'none';
     const conv = document.getElementById('devConvertCombinedBox');
-    if (conv) conv.style.display = combined ? 'none' : 'block';
+    /* the Home Assistant device is managed by the integration: never converted; a combined device
+       adds its Home Assistant commands instead */
+    if (conv) conv.style.display = (combined || fullDev.type === 'HomeAssistant') ? 'none' : 'block';
     if (combined) {
       document.querySelectorAll('.edit-tr-chk').forEach(chk => { chk.checked = (fullDev.transports || []).includes(chk.value); });
       this.fillPluginPick('editDevPluginPick', fullDev.plugin, false);

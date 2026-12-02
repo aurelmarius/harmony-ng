@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <ctype.h>
 #include "net_device.h"
+#include "ha_bridge.h"
 #include "http_api_commands.h"
 #include "http_util.h"
 #include "config_store.h"
@@ -107,7 +108,8 @@ static int code_is_ir(const char *raw) {
 }
 
 /* The DEV_TR_* a code plainly belongs to (0: cannot tell): a PLUGIN:, G:MQTT, Bluetooth (HID:,
- * G:HID, BT:SCRIPT:), HTTP: or TCP: keyCode, or an infrared code */
+ * G:HID, BT:SCRIPT:), HTTP:, TCP: or HA: (Home Assistant, the first test build's form) keyCode,
+ * or an infrared code */
 static int code_transport(const char *raw) {
     if (strncasecmp(raw, "PLUGIN:", 7) == 0) return DEV_TR_PLUGIN;
     if (strncmp(raw, "G:MQTT", 6) == 0) return DEV_TR_MQTT;
@@ -115,6 +117,7 @@ static int code_transport(const char *raw) {
         return DEV_TR_BT;
     if (strncmp(raw, "HTTP:", 5) == 0) return DEV_TR_HTTP;
     if (strncmp(raw, "TCP:", 4) == 0) return DEV_TR_TCP;
+    if (strncasecmp(raw, HA_KEYCODE_PREFIX, strlen(HA_KEYCODE_PREFIX)) == 0) return DEV_TR_HA;
     if (code_is_ir(raw)) return DEV_TR_IR;
     return 0;
 }
@@ -142,9 +145,21 @@ static int combined_cmd_transport(const cJSON *dev, const cJSON *req, const cJSO
     return device_command_transport(dev, NULL);
 }
 
-#define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt or plugin"
+#define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt, plugin or ha"
+/* Home Assistant commands (ha_bridge.h) come from the integration's catalog */
+#define HA_BY_HAND_MSG "Home Assistant commands come from the integration: only their names can be changed, and a combined device adds one with an exported entityId and action"
+#define HA_DELETE_MSG "This Home Assistant command is exported by the integration: remove the entity from the export in Home Assistant first"
 
 #define DUP_NAME_MSG "Another command of the device has that name: a name must be unique on a device"
+
+/* A stored command on the "ha" transport: any command of the Home Assistant device, or a
+ * combined device's command whose "transport" is "ha" */
+static int cmd_is_ha(const cJSON *dev, const cJSON *cmd) {
+    if (!cmd) return 0;
+    if (device_is_homeassistant(dev)) return 1;
+    const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "transport"));
+    return device_is_combined(dev) && device_transport_bit(t) == DEV_TR_HA;
+}
 
 static void cmd_set_transport(cJSON *cmd, int tr) {
     cJSON_DeleteItemFromObjectCaseSensitive(cmd, "transport");
@@ -170,6 +185,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int save_failed = 0; /* the device was updated but devices.json could not be written */
         int bad_transport = 0; /* a "transport" the device does not list or does not know: 400 */
         int dup_name = 0; /* a rename onto the name of another command of a combined device: 400 */
+        int ha_refused = 0; /* a Home Assistant command made or changed by hand (HA_BY_HAND_MSG): 400 */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -257,6 +273,20 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                 int is_plugin_cmd = dev_is_plugin || (strncmp(raw_data, "PLUGIN:", 7) == 0 || strncmp(raw_data, "plugin:", 7) == 0);
                                 /* combined device: the command's own transport decides */
                                 int cmd_tr = 0;
+                                /* a combined device's first Home Assistant command (an exported entity
+                                 * and action): "ha" joins its transports, as the web UI's picker expects */
+                                if (device_is_combined(dev_item) && !cmd_match && !raw_data[0] &&
+                                    device_transport_bit(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "transport"))) == DEV_TR_HA &&
+                                    !(device_transports(dev_item, NULL) & DEV_TR_HA) &&
+                                    ha_bridge_catalog_has(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "entityId")),
+                                                          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "action")))) {
+                                    cJSON *trs = cJSON_GetObjectItemCaseSensitive(dev_item, "transports");
+                                    if (!cJSON_IsArray(trs)) {
+                                        cJSON_DeleteItemFromObjectCaseSensitive(dev_item, "transports");
+                                        trs = cJSON_AddArrayToObject(dev_item, "transports");
+                                    }
+                                    cJSON_AddItemToArray(trs, cJSON_CreateString("ha"));
+                                }
                                 if (device_is_combined(dev_item)) {
                                     cmd_tr = combined_cmd_transport(dev_item, p, cmd_match, raw_data);
                                     if (cmd_tr < 0) {
@@ -270,6 +300,31 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     if (cmd_tr == DEV_TR_IR) is_ble_cmd = 0;
                                     /* the plugin's manifest (ranges, infrared alternative) only for a plugin command */
                                     dev_is_plugin = cmd_tr == DEV_TR_PLUGIN;
+                                }
+
+                                /* Home Assistant: the integration's catalog is the source of these
+                                 * commands. A stored one takes a new name only (its entity stays);
+                                 * a combined device adds one for an exported entity and action. */
+                                if (cmd_is_ha(dev_item, cmd_match) || device_is_homeassistant(dev_item) ||
+                                    cmd_tr == DEV_TR_HA || code_transport(raw_data) == DEV_TR_HA) {
+                                    const char *ent = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "entityId"));
+                                    const char *act = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "action"));
+                                    if (cmd_is_ha(dev_item, cmd_match) && !raw_data[0]) {
+                                        cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "name");
+                                        cJSON_AddStringToObject(cmd_match, "name", name);
+                                    } else if (!cmd_match && combined_dev && cmd_tr == DEV_TR_HA && !raw_data[0] &&
+                                               ent && act && ha_bridge_catalog_has(ent, act)) {
+                                        cJSON *ha_cmd = cJSON_CreateObject();
+                                        cJSON_AddStringToObject(ha_cmd, "name", name);
+                                        cJSON_AddStringToObject(ha_cmd, "transport", "ha");
+                                        cJSON_AddStringToObject(ha_cmd, "entityId", ent);
+                                        cJSON_AddStringToObject(ha_cmd, "action", act);
+                                        cJSON_AddItemToArray(cmds, ha_cmd);
+                                    } else {
+                                        ha_refused = 1;
+                                        break;
+                                    }
+                                    goto saved_cmd;
                                 }
 
                                 if (cmd_match) {
@@ -329,8 +384,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     }
                                     cJSON_AddItemToArray(cmds, new_cmd);
                                 }
+                            saved_cmd:
                                 /* a rename onto another command's name would make a pair */
-                                if (combined_dev && device_command_name_count(dev_item, name) > 1) {
+                                if ((combined_dev || device_is_homeassistant(dev_item)) &&
+                                    device_command_name_count(dev_item, name) > 1) {
                                     dup_name = 1;
                                 } else if (config_store_save_devices(root) == 0) {
                                     root = NULL;
@@ -353,7 +410,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
         else if (dup_name) cJSON_AddStringToObject(resp, "error", DUP_NAME_MSG);
-        send_cjson_resp(client_fd, save_failed ? 500 : (bad_transport || dup_name) ? 400 : 200, resp);
+        else if (ha_refused) cJSON_AddStringToObject(resp, "error", HA_BY_HAND_MSG);
+        send_cjson_resp(client_fd, save_failed ? 500 : (bad_transport || dup_name || ha_refused) ? 400 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -375,6 +433,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int success = 0;
         int save_failed = 0; /* the device was updated but devices.json could not be written */
         int bad_transport = 0; /* one command names a transport the device does not list: nothing saved */
+        int ha_refused = 0; /* a Home Assistant command in the import (HA_BY_HAND_MSG): nothing saved */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -444,6 +503,12 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         /* only an HTTP or TCP command goes without a code */
                                         if (!raw_data[0] && cmd_tr != DEV_TR_HTTP && cmd_tr != DEV_TR_TCP) continue;
                                     }
+                                    /* Home Assistant commands come from the integration, never from an import */
+                                    if (device_is_homeassistant(dev_item) || cmd_tr == DEV_TR_HA ||
+                                        code_transport(raw_data) == DEV_TR_HA || cmd_is_ha(dev_item, cmd_match)) {
+                                        ha_refused = 1;
+                                        break;
+                                    }
                                     /* the plugin's manifest (ranges, infrared alternative) only for a plugin command */
                                     int dev_is_plugin = cmd_tr ? cmd_tr == DEV_TR_PLUGIN : dev_has_plugin;
                                     if (cmd_match) {
@@ -490,7 +555,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     }
                                     saved_count++;
                                 }
-                                if (bad_transport) break;
+                                if (bad_transport || ha_refused) break;
                                 if (config_store_save_devices(root) == 0) {
                                     root = NULL;
                                     success = 1;
@@ -513,7 +578,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         cJSON_AddNumberToObject(resp, "count", success ? saved_count : 0);
         if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
-        send_cjson_resp(client_fd, save_failed ? 500 : bad_transport ? 400 : 200, resp);
+        else if (ha_refused) cJSON_AddStringToObject(resp, "error", HA_BY_HAND_MSG);
+        send_cjson_resp(client_fd, save_failed ? 500 : (bad_transport || ha_refused) ? 400 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -525,6 +591,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         cJSON *p = parse_request_params(body);
         int success = 0;
         int save_failed = 0; /* the command was removed but devices.json could not be written */
+        int ha_delete_refused = 0; /* a Home Assistant command still exported (HA_DELETE_MSG): 409 */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -559,6 +626,13 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         cJSON *c_item = cJSON_GetArrayItem(cmds, ci);
                                         cJSON *cn = cJSON_GetObjectItemCaseSensitive(c_item, "name");
                                         if (cn && cJSON_IsString(cn) && strcmp(cn->valuestring, cmd_name) == 0) {
+                                            /* the Home Assistant device's commands follow the catalog:
+                                             * only one whose entity left it can be removed */
+                                            if (device_is_homeassistant(dev_item) &&
+                                                !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(c_item, "unavailable"))) {
+                                                ha_delete_refused = 1;
+                                                break;
+                                            }
                                             cJSON_DeleteItemFromArray(cmds, ci);
                                             if (config_store_save_devices(root) == 0) {
                                                 root = NULL;
@@ -583,7 +657,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
         if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
-        send_cjson_resp(client_fd, save_failed ? 500 : 200, resp);
+        else if (ha_delete_refused) cJSON_AddStringToObject(resp, "error", HA_DELETE_MSG);
+        send_cjson_resp(client_fd, save_failed ? 500 : ha_delete_refused ? 409 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

@@ -79,6 +79,8 @@
     <!-- Active Activity Banner -->
     <div class="activity-banner" id="activityBanner">
       <div class="banner-activities-scroll" id="bannerActivitiesList"></div>
+      <select id="bannerSleepTimer" class="form-control banner-sleep-select" style="display: none;"
+        data-i18n-aria-label="map_action_sleep_timer" data-i18n-title="map_action_sleep_timer"></select>
       <button type="button" id="btnBannerPowerOff" class="btn btn-xs btn-danger"
         style="display: inline-flex; align-items: center; gap: 4px;">
         <span data-i18n="power_off">Power Off</span>
@@ -377,6 +379,11 @@
           <div class="stat-label" data-i18n="mqtt">MQTT</div>
           <div class="stat-value"><span id="dashMqttBadge" class="badge"><span data-i18n="checking">Checking...</span></span></div>
           <div id="dashMqttDetail" class="muted mini" data-i18n="bridge_status">Bridge status</div>
+        </div>
+        <div class="stat-card" id="dashHaCard" hidden>
+          <div class="stat-label" data-i18n="home_assistant">Home Assistant</div>
+          <div class="stat-value"><span id="dashHaBadge" class="badge"><span data-i18n="checking">Checking...</span></span></div>
+          <div id="dashHaDetail" class="muted mini">-</div>
         </div>
         <div class="stat-card">
           <div class="stat-label" data-i18n="ir_inventory">IR Inventory</div>
@@ -963,6 +970,7 @@
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="new-tr-chk" value="tcp"> <span data-i18n="trans_tcp">TCP (Network)</span></label>
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="new-tr-chk" value="mqtt"> <span data-i18n="trans_mqtt">MQTT (Smart Home / Virtual)</span></label>
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="new-tr-chk" value="plugin"> <span data-i18n="combined_plugin_lbl">Plugin</span></label>
+                <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="new-tr-chk" value="ha"> <span data-i18n="trans_ha">Home Assistant</span></label>
             </div>
             <div id="newDevicePluginPickWrap" style="display: none; margin-top: 8px;">
               <label for="newDevicePluginPick" class="mini" data-i18n="combined_plugin_lbl">Plugin</label>
@@ -1102,6 +1110,7 @@
                     <option value="HTTP" data-i18n="trans_http">HTTP / HTTPS (Network)</option>
                     <option value="TCP" data-i18n="trans_tcp">TCP (Network)</option>
                     <option value="Combined" data-i18n="trans_combined">Combined (several transports)</option>
+                    <option value="HomeAssistant" data-i18n="trans_ha" hidden>Home Assistant</option>
                   </select>
                 </div>
                 <div>
@@ -1123,6 +1132,7 @@
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="edit-tr-chk" value="tcp"> <span data-i18n="trans_tcp">TCP (Network)</span></label>
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="edit-tr-chk" value="mqtt"> <span data-i18n="trans_mqtt">MQTT (Smart Home / Virtual)</span></label>
                 <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="edit-tr-chk" value="plugin"> <span data-i18n="combined_plugin_lbl">Plugin</span></label>
+                <label class="mini" style="display: flex; gap: 4px; align-items: center; margin: 0;"><input type="checkbox" class="edit-tr-chk" value="ha"> <span data-i18n="trans_ha">Home Assistant</span></label>
                 </div>
                 <div id="editDevPluginPickWrap" style="display: none; margin-top: 6px;">
                   <label for="editDevPluginPick" class="mini muted" data-i18n="combined_plugin_lbl">Plugin</label>
@@ -1759,6 +1769,7 @@
           </div>
 
           <!-- Mode 6: MQTT Command -->
+          <div id="addModeHa" class="ha-add-panel" style="display: none;"></div>
           <div id="addModeMqtt" class="mqtt-add-panel" style="display: none;">
             <div class="callout" style="margin-bottom: 12px;">
               <strong data-i18n="add_mqtt_command_btn">Add MQTT Command</strong>
@@ -3603,6 +3614,7 @@
                 <option value="activity_start" data-i18n="start_change_activity">Start / Change Activity</option>
                 <option value="activity_stop" data-i18n="stop_activity_power_off">Stop Activity (Power Off)</option>
                 <option value="help" data-i18n="map_action_help">Activity Help (Repair)</option>
+                <option value="sleep_timer" data-i18n="map_action_sleep_timer">Sleep Timer</option>
                 <option value="sequence" data-i18n="opt_run_sequence">Run Sequence</option>
                 <option value="script" data-i18n="opt_custom_script">Custom Script</option>
               </select>
@@ -3626,6 +3638,12 @@
             <div id="remoteActivityFields" style="display: none;">
               <label for="remoteTargetActivity" data-i18n="activity_to_start">Activity to Start:</label>
               <select id="remoteTargetActivity" class="form-control"></select>
+            </div>
+
+            <!-- Sleep Timer Fields -->
+            <div id="remoteSleepFields" style="display: none;">
+              <label for="remoteSleepMinutes" data-i18n="sleep_timer_minutes_lbl">Power off the activity after:</label>
+              <select id="remoteSleepMinutes" class="form-control"></select>
             </div>
 
             <!-- Sequence Fields -->

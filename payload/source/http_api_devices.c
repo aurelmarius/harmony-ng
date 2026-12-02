@@ -32,6 +32,7 @@
 #include <netinet/in.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include "ha_bridge.h"
 
 /* The IR port mask of a device (its controlPort, 0..7), or all ports when it has none */
 static uint8_t device_ir_ports(const char *dev_id) {
@@ -263,6 +264,7 @@ static int combined_type_ok(const cJSON *j_type, const cJSON *p, const cJSON *de
 
 /* The one transport of a device that is not combined, as the sender picks it (hw_action.c) */
 static int device_single_transport(const cJSON *dev) {
+    if (device_is_homeassistant(dev)) return DEV_TR_HA;
     if (plugin_mgr_device_plugin_id(dev, NULL, 0)) return DEV_TR_PLUGIN;
     int kind = net_device_kind(dev);
     if (kind) return kind == NET_KIND_HTTP ? DEV_TR_HTTP : DEV_TR_TCP;
@@ -788,6 +790,45 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
     (void)query;
     (void)req;
 
+    /* Route: GET /api/ha/catalog: the Home Assistant entities the integration exported
+     * (ha_bridge.h), with each action's command name on the "homeassistant" device */
+    if (strcmp(clean_path, "/api/ha/catalog") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *cat = ha_bridge_catalog_json();
+        if (!cat) {
+            send_json_error(client_fd, 500, "Out of memory");
+        } else {
+            send_cjson_resp(client_fd, 200, cat);
+            cJSON_Delete(cat);
+        }
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/ha/action {"entityId", "action"}: runs an exported entity's action and waits
+     * for Home Assistant's answer (hub_rf sends the remotes' Home Assistant pages here) */
+    if (strcmp(clean_path, "/api/ha/action") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *req_j = (body && body[0]) ? cJSON_Parse(body) : NULL;
+        const cJSON *jk = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "entityId") : NULL;
+        const cJSON *ja = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "action") : NULL;
+        if (!cJSON_IsString(jk) || !jk->valuestring[0] || !cJSON_IsString(ja) || !ja->valuestring[0]) {
+            cJSON_Delete(req_j);
+            send_json_error(client_fd, 400, "entityId and action are required");
+            close(client_fd);
+            return 1;
+        }
+        int rc = ha_bridge_send(jk->valuestring, ja->valuestring, 1);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", rc == 0);
+        cJSON_AddStringToObject(resp, "entityId", jk->valuestring);
+        cJSON_AddStringToObject(resp, "action", ja->valuestring);
+        if (rc != 0) cJSON_AddStringToObject(resp, "error", ha_bridge_strerror(rc) ? ha_bridge_strerror(rc) : "failed");
+        cJSON_Delete(req_j);
+        send_cjson_resp(client_fd, rc == 0 ? 200 : ha_bridge_http_code(rc) ? ha_bridge_http_code(rc) : 500, resp);
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: GET /api/inventory */
     if (strcmp(clean_path, "/api/inventory") == 0 && strcmp(method, "GET") == 0) {
         cfg_snap_t *snap = NULL;
@@ -1003,11 +1044,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(resp, "ok", rc == 0);
         if (dev_id[0]) cJSON_AddStringToObject(resp, "deviceId", dev_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
-        if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
+        if (rc != 0) cJSON_AddStringToObject(resp, "error", ha_bridge_strerror(rc) ? ha_bridge_strerror(rc) :
+                                                          rc == HW_ERR_QUEUE_FULL ? "send queue full" :
                                                           rc == -6 ? "The device has no command of that name" :
                                                           rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
                                                           "IR transmit failed");
-        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_TRANSPORT_OFF ? 409 : 500, resp);
+        send_cjson_resp(client_fd, rc == 0 ? 200 : ha_bridge_http_code(rc) ? ha_bridge_http_code(rc) :
+                                   rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_TRANSPORT_OFF ? 409 : 500, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -1426,6 +1469,24 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                     cJSON_AddItemToObject(found_dev, "commands", cJSON_CreateArray());
                     cJSON_AddItemToArray(devs, found_dev);
+                }
+                /* The Home Assistant device is managed by the integration (ha_bridge.h): its type and
+                 * transports stay, no other device becomes one, and only the catalog creates it. A
+                 * changed type made the next catalog create a second device (new id, every command
+                 * again), and the old one's commands went with nothing to send them. */
+                {
+                    const char *req_type = cJSON_IsString(j_type) ? j_type->valuestring : NULL;
+                    int to_ha = req_type && strcasecmp(req_type, HA_DEVICE_TYPE) == 0;
+                    int is_ha = dev_existed && device_is_homeassistant(found_dev);
+                    if (is_ha && ((req_type && !to_ha) || cJSON_GetObjectItemCaseSensitive(p, "transports") ||
+                                  cJSON_GetObjectItemCaseSensitive(p, "plugin"))) {
+                        snprintf(bad_msg, sizeof(bad_msg), "%s", HA_MANAGED_MSG);
+                        goto device_save_done;
+                    }
+                    if (!is_ha && to_ha) {
+                        snprintf(bad_msg, sizeof(bad_msg), "%s", HA_CREATED_MSG);
+                        goto device_save_done;
+                    }
                 }
                 int was_combined = device_is_combined(found_dev);
                 int old_tr = was_combined ? 0 : device_single_transport(found_dev);

@@ -6,6 +6,7 @@
 #include "rf_sync.h"
 #include "rf_push_queue.h"
 #include "rf_button_list.h"
+#include "rf_ha.h"
 #include "remote_stock_icons.h"
 #include "custom_icon_registry.h"
 #include "atomic_file.h"
@@ -465,6 +466,27 @@ static void *config_push_once(void *arg) {
     }
     cJSON_Delete(dev_root);
 
+    /* 3c. The Home Assistant entities, for the remotes that show them (rf_ha.c): after the device
+       list, whose Home Assistant device they belong to */
+    rf_ha_catalog_t *ha_cat = malloc(sizeof(*ha_cat));
+    rf_frame_t *ha_frames = malloc(sizeof(rf_frame_t) * RF_HA_FRAMES_MAX);
+    uint16_t ha_tag[MAX_PAIRED_REMOTES] = {0};
+    bool ha_sent[MAX_PAIRED_REMOTES] = {false};
+    if (ha_cat && ha_frames) {
+        rf_ha_catalog_load(ha_cat);
+        for (int t = 0; t < num_targets; t++) {
+            uint8_t target_slot = target_slots[t];
+            if (target_slot < 1 || target_slot > MAX_PAIRED_REMOTES ||
+                !(g_remote_versions[target_slot - 1].caps & RF_CAP_HA_ENTITIES)) continue;
+            int n = rf_ha_build_frames(ha_cat, target_slot, ha_frames, RF_HA_FRAMES_MAX);
+            for (int i = 0; i < n; i++) push_queue_add(&queue[t], &ha_frames[i]);
+            ha_tag[t] = ha_cat->tag;
+            ha_sent[t] = n > 0;
+        }
+    }
+    free(ha_cat);
+    free(ha_frames);
+
     /* 4. Buttons: Direct Mode vs Activity Mode per target slot */
     int btn_count = 0;
     for (int t = 0; t < num_targets; t++) {
@@ -516,8 +538,12 @@ static void *config_push_once(void *arg) {
                 cJSON *map = get_remote_map_unlocked(target_slot);
                 int help_keys = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES &&
                                 (g_remote_versions[target_slot - 1].caps & RF_CAP_HELP_KEY);
-                n = rf_build_button_list(map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL,
-                                         entries, RF_BUTTON_LIST_MAX, help_keys);
+                int sleep_menu = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES &&
+                                 (g_remote_versions[target_slot - 1].caps & RF_CAP_SLEEP_TIMER);
+                const char *act_ids[16];
+                for (int a = 0; a < act_count && a < 16; a++) act_ids[a] = acts[a].id;
+                n = rf_build_button_list_ex(map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL,
+                                            entries, RF_BUTTON_LIST_MAX, help_keys, sleep_menu, act_ids, act_count);
                 pthread_mutex_unlock(&g_map_lock);
             }
             for (int i = 0; i < n; i++) {
@@ -967,6 +993,7 @@ static void *config_push_once(void *arg) {
             continue;
         }
         printf("[+] Config v%d delivered to slot %d (%d device commands)\n", config_ver, target_slot, sent);
+        if (ha_sent[t]) rf_ha_push_delivered(target_slot, ha_tag[t]);
 
         /* 8b. Wirelessly sync custom icons to the remote over RF if needed */
         uint16_t synced_ids[32];

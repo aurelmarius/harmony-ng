@@ -109,6 +109,14 @@ jobs:
           ./build/compile_all.sh remote
           file remote/bin/remote_ui
           ls -lh remote/bin/remote_ui remote/bin/remote_sync
+      - name: Upload remote test binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-bin
+          path: |
+            remote/bin/remote_ui
+            remote/bin/remote_sync
+            remote/bin/remote_ui.ota.gz
       - name: Build host screen renderer and render the empty home screen
         run: |
           tools/remote_render/build.sh
@@ -144,6 +152,11 @@ jobs:
           ./build/compile_all.sh hub
           file payload/bin/hub_daemon payload/bin/hub_rf
           ls -lh payload/bin/hub_* payload/bin/register_ehci payload/bin/eth_fix payload/bin/mknod
+      - name: Upload hub test binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-bin
+          path: payload/bin/
 
   test-mock-system:
     # Firmware code (Hub daemons, remote UI, device scripts, web UI) built and run on the host

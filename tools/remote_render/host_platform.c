@@ -23,6 +23,7 @@ void trigger_manual_suspend_to_ram(void) {}
 void remote_hardware_cleanup(void) {}
 void init_gyro_interrupt(void) {}
 void remote_haptic_tap(void) {}
+bool remote_hard_key_down(int code) { (void)code; return false; }
 
 int build_combined_activity_sequence(const char *from_id, const char *to_id, rf_act_step_t *out_steps,
                                      int max_steps, uint32_t *out_total_ms) {
@@ -34,6 +35,10 @@ int rf_send_frame(rf_frame_t *frame) { (void)frame; return 0; }
 void rf_send_activity_start(const char *act_id) { (void)act_id; }
 void rf_send_help_request(const char *act_id) { (void)act_id; }
 void rf_send_help_answer(const char *dev_id, bool on) { (void)dev_id; (void)on; }
+void rf_send_sleep_request(const char *act_id, uint16_t minutes) { (void)act_id; (void)minutes; }
+void rf_send_ha_action(uint8_t entity, uint8_t action, uint16_t tag, uint8_t flags, uint8_t reqno) {
+    (void)entity; (void)action; (void)tag; (void)flags; (void)reqno;
+}
 void rf_send_full_sync_request(void) {}
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
     (void)act_id; (void)btn_idx; (void)label;

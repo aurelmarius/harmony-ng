@@ -291,6 +291,102 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Back: close", "Zurueck: schliessen", "Retour : fermer", "Terug: sluiten", "Atras: cerrar", "Indietro: chiudi" },
     /* STR_CHARGING */
     { "Charging", "Wird geladen", "En charge", "Opladen", "Cargando", "In carica" },
+    /* STR_SLEEP_TIMER */
+    { "Sleep Timer", "Sleep-Timer", "Minuterie", "Slaaptimer", "Temporizador", "Timer spegnimento" },
+    /* STR_SLEEP_NOT_SET */
+    { "Not set", "Nicht gesetzt", "Non reglee", "Niet ingesteld", "Sin programar", "Non impostato" },
+    /* STR_SLEEP_OFF_IN */
+    { "Off in %d min", "Aus in %d Min.", "Arret dans %d min", "Uit over %d min", "Apagado en %d min", "Spento tra %d min" },
+    /* STR_SLEEP_CANCELLED */
+    { "Timer cancelled", "Timer abgebrochen", "Minuterie annulee", "Timer geannuleerd", "Temporizador cancelado", "Timer annullato" },
+    /* STR_SLEEP_CANCEL */
+    { "Cancel timer", "Timer abbrechen", "Annuler", "Timer annuleren", "Cancelar", "Annulla timer" },
+    /* STR_SLEEP_ASKING */
+    { "Asking the Hub...", "Frage den Hub...", "Demande au Hub...", "Hub vragen...", "Consultando el Hub...", "Richiesta all'Hub..." },
+    /* STR_SLEEP_NO_ACTIVITY */
+    { "No activity running", "Keine Aktivitaet aktiv", "Aucune activite", "Geen activiteit actief", "Ninguna actividad", "Nessuna attivita" },
+    /* STR_SLEEP_FAILED */
+    { "Timer could not be set", "Timer nicht moeglich", "Minuterie impossible", "Timer niet ingesteld", "No se pudo programar", "Timer non impostato" },
+    /* STR_SLEEP_OTHER_ACTIVITY */
+    { "The activity changed", "Aktivitaet gewechselt", "L'activite a change", "Activiteit gewijzigd", "La actividad cambio", "Attivita cambiata" },
+    /* STR_SLEEP_MINUTES */
+    { "%d min", "%d Min.", "%d min", "%d min", "%d min", "%d min" },
+    /* STR_SLEEP_HOURS */
+    { "%d h", "%d Std.", "%d h", "%d u", "%d h", "%d h" },
+    /* STR_SLEEP_HOURS_MINUTES */
+    { "%d h %d", "%d Std. %d", "%d h %d", "%d u %d", "%d h %d", "%d h %d" },
+    /* STR_HA_TITLE */
+    { "Home Assistant", "Home Assistant", "Home Assistant", "Home Assistant", "Home Assistant", "Home Assistant" },
+    /* STR_HA_DOM_LIGHT */
+    { "Lights", "Lichter", "Lumieres", "Lampen", "Luces", "Luci" },
+    /* STR_HA_DOM_SWITCH */
+    { "Switches", "Schalter", "Interrupteurs", "Schakelaars", "Interruptores", "Interruttori" },
+    /* STR_HA_DOM_INPUT_BOOLEAN */
+    { "Toggles", "Umschalter", "Bascules", "Schakelaars (helpers)", "Conmutadores", "Interruttori virtuali" },
+    /* STR_HA_DOM_COVER */
+    { "Covers", "Rollaeden", "Volets", "Rolluiken", "Persianas", "Tapparelle" },
+    /* STR_HA_DOM_FAN */
+    { "Fans", "Ventilatoren", "Ventilateurs", "Ventilatoren", "Ventiladores", "Ventilatori" },
+    /* STR_HA_DOM_SCENE */
+    { "Scenes", "Szenen", "Scenes", "Scenes", "Escenas", "Scene" },
+    /* STR_HA_DOM_SCRIPT */
+    { "Scripts", "Skripte", "Scripts", "Scripts", "Scripts", "Script" },
+    /* STR_HA_DOM_BUTTON */
+    { "Buttons", "Tasten", "Boutons", "Knoppen", "Botones", "Pulsanti" },
+    /* STR_HA_DOM_MEDIA_PLAYER */
+    { "Media players", "Mediaplayer", "Lecteurs", "Mediaspelers", "Reproductores", "Lettori" },
+    /* STR_HA_DOM_LOCK */
+    { "Locks", "Schloesser", "Serrures", "Sloten", "Cerraduras", "Serrature" },
+    /* STR_HA_ACT_TOGGLE */
+    { "Toggle", "Umschalten", "Basculer", "Wisselen", "Alternar", "Commuta" },
+    /* STR_HA_ACT_ON */
+    { "On", "An", "Allumer", "Aan", "Encender", "Accendi" },
+    /* STR_HA_ACT_OFF */
+    { "Off", "Aus", "Eteindre", "Uit", "Apagar", "Spegni" },
+    /* STR_HA_ACT_DIM_UP */
+    { "Dim +", "Hell +", "Lumiere +", "Helder +", "Brillo +", "Luce +" },
+    /* STR_HA_ACT_DIM_DOWN */
+    { "Dim -", "Hell -", "Lumiere -", "Helder -", "Brillo -", "Luce -" },
+    /* STR_HA_ACT_OPEN */
+    { "Open", "Oeffnen", "Ouvrir", "Open", "Abrir", "Apri" },
+    /* STR_HA_ACT_STOP */
+    { "Stop", "Stopp", "Stop", "Stop", "Parar", "Stop" },
+    /* STR_HA_ACT_CLOSE */
+    { "Close", "Schliessen", "Fermer", "Sluiten", "Cerrar", "Chiudi" },
+    /* STR_HA_ACT_SPEED_UP */
+    { "Speed +", "Stufe +", "Vitesse +", "Snelheid +", "Velocidad +", "Velocita +" },
+    /* STR_HA_ACT_SPEED_DOWN */
+    { "Speed -", "Stufe -", "Vitesse -", "Snelheid -", "Velocidad -", "Velocita -" },
+    /* STR_HA_ACT_RUN */
+    { "Run", "Ausfuehren", "Lancer", "Uitvoeren", "Ejecutar", "Esegui" },
+    /* STR_HA_ACT_PLAY_PAUSE */
+    { "Play / Pause", "Play / Pause", "Lecture / Pause", "Afspelen / Pauze", "Reproducir / Pausa", "Play / Pausa" },
+    /* STR_HA_ACT_VOL_UP */
+    { "Vol +", "Vol +", "Vol +", "Vol +", "Vol +", "Vol +" },
+    /* STR_HA_ACT_VOL_DOWN */
+    { "Vol -", "Vol -", "Vol -", "Vol -", "Vol -", "Vol -" },
+    /* STR_HA_ACT_MUTE */
+    { "Mute", "Stumm", "Muet", "Dempen", "Silencio", "Muto" },
+    /* STR_HA_ACT_LOCK */
+    { "Lock", "Abschliessen", "Verrouiller", "Vergrendelen", "Bloquear", "Blocca" },
+    /* STR_HA_ACT_UNLOCK */
+    { "Unlock", "Aufschliessen", "Deverrouiller", "Ontgrendelen", "Desbloquear", "Sblocca" },
+    /* STR_HA_SENDING */
+    { "Sending...", "Wird gesendet...", "Envoi...", "Verzenden...", "Enviando...", "Invio..." },
+    /* STR_HA_DONE */
+    { "Done", "Erledigt", "Fait", "Klaar", "Hecho", "Fatto" },
+    /* STR_HA_OFFLINE */
+    { "Home Assistant not connected", "Home Assistant nicht verbunden", "Home Assistant non connecte", "Home Assistant niet verbonden", "Home Assistant no conectado", "Home Assistant non connesso" },
+    /* STR_HA_TIMEOUT */
+    { "Home Assistant did not answer", "Home Assistant antwortet nicht", "Home Assistant ne repond pas", "Home Assistant antwoordt niet", "Home Assistant no responde", "Home Assistant non risponde" },
+    /* STR_HA_FAILED */
+    { "The action failed", "Aktion fehlgeschlagen", "Action echouee", "Actie mislukt", "La accion fallo", "Azione non riuscita" },
+    /* STR_HA_UNKNOWN */
+    { "No longer exported", "Nicht mehr exportiert", "Plus exporte", "Niet meer geexporteerd", "Ya no exportado", "Non piu esportato" },
+    /* STR_HA_STALE */
+    { "List updated, try again", "Liste aktualisiert, erneut", "Liste mise a jour, reessayez", "Lijst bijgewerkt, opnieuw", "Lista actualizada, reintente", "Lista aggiornata, riprova" },
+    /* STR_HA_BUSY */
+    { "Busy, try again", "Beschaeftigt, erneut", "Occupe, reessayez", "Bezig, probeer opnieuw", "Ocupado, reintente", "Occupato, riprova" },
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {

@@ -2,6 +2,7 @@
 #include "hub_ws.h"
 #include "ws_server.h"
 #include "hub_events.h"
+#include "sleep_timer.h"
 #include "hub_info.h"
 #include "http_auth.h"
 #include "hub_cmd.h"
@@ -9,6 +10,7 @@
 #include "config_store.h"
 #include "orchestrator.h"
 #include "hw_action.h"
+#include "ha_bridge.h"
 #include "cJSON.h"
 
 #include <stdio.h>
@@ -85,6 +87,10 @@ cJSON *hub_ws_snapshot_object(int msg_id) {
     const cJSON *rf = hub_events_last(HUB_EV_RF_STATUS);
     if (rf) cJSON_AddItemToObject(root, "rf_status", cJSON_Duplicate(rf, 1));
     else cJSON_AddNullToObject(root, "rf_status");
+    /* the activity sleep timer as it is now (active false when none runs) */
+    cJSON *sleep = sleep_timer_status();
+    if (sleep) cJSON_AddItemToObject(root, "sleep_timer", sleep);
+    else cJSON_AddNullToObject(root, "sleep_timer");
     const cJSON *mq = hub_events_last(HUB_EV_MQTT_STATUS);
     if (mq) cJSON_AddItemToObject(root, "mqtt_status", cJSON_Duplicate(mq, 1));
     else cJSON_AddNullToObject(root, "mqtt_status");
@@ -177,4 +183,43 @@ void handle_ws_client_message(int cfd) {
         if (ws_send_text(cfd, str) != 0) ws_remove_client(cfd);
         free(str);
     }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Home Assistant entities (ha_bridge.h): the integration's WebSocket client and the device */
+
+static int ha_ws_send(int fd, unsigned int gen, const char *text) {
+    if (!ws_is_client(fd) || ws_client_gen(fd) != gen) return -1;
+    return ws_send_text(fd, text) == 0 ? 0 : -1;
+}
+
+static int ha_ws_alive(int fd, unsigned int gen) {
+    return ws_is_client(fd) && ws_client_gen(fd) == gen;
+}
+
+/* The "homeassistant" device follows the catalog; a save only when something changed */
+static void ha_catalog_changed(void) {
+    /* The device's icon sits with the uploaded ones in HA_ICON_DIR: http_server serves it as
+     * /assets/icons/<name> and hub_rf sends it to the remotes. Only once there are entities: a Hub
+     * that never sees Home Assistant keeps its 128 icon places. */
+    ha_entity_t first;
+    if (ha_bridge_catalog_copy(&first, 1) > 0) ha_bridge_write_icon(HA_ICON_DIR);
+    config_store_lock();
+    cJSON *root = config_store_devices_copy();
+    if (root && ha_bridge_merge_device(root)) {
+        if (config_store_save_devices(root) == 0) root = NULL;
+        else fprintf(stderr, "[!] HA: could not save the Home Assistant device\n");
+    }
+    cJSON_Delete(root);
+    config_store_unlock();
+}
+
+void hub_ws_ha_init(void) {
+    ha_bridge_hooks_t hooks = { ha_ws_send, ha_ws_alive, ha_catalog_changed };
+    ha_bridge_set_hooks(&hooks);
+    ha_bridge_set_main_thread();
+    int n = ha_bridge_load();
+    if (n > 0) printf("[+] HA: %d Home Assistant entities in the saved catalog\n", n);
+    /* the device's icon back after a deletion (an uploaded icon's place, see below) */
+    if (n > 0) ha_bridge_write_icon(HA_ICON_DIR);
 }

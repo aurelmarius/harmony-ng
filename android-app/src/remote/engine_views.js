@@ -17,10 +17,12 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
       } else {
         const slotEl = document.createElement('div');
         slotEl.className = `grid-slot-empty ${this.editMode ? 'clickable' : ''}`;
+        slotEl.setAttribute('data-slot', i);
         if (this.editMode) {
           slotEl.innerHTML = `<span class="slot-add-icon">+</span>`;
           slotEl.title = tf("tap_to_add_btn", { slot: i + 1 });
           slotEl.addEventListener('click', () => {
+            if (this.consumeDragClick()) return;
             this.openSlotEditorModal(null, i);
           });
         }
@@ -28,7 +30,107 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
       }
     }
 
+    if (this.editMode) this.attachGridDrag(gridContainer);
     return gridContainer;
+  }
+
+  /* Edit mode: drag a button onto another slot. Onto a button the two swap places,
+   * onto an empty slot the button moves there. A tap without movement still opens
+   * the slot editor. Pointer events, so it works with a mouse and on touch screens. */
+  attachGridDrag(gridContainer) {
+    const THRESHOLD = 8;
+    let drag = null;
+
+    /* The slot under the pointer, looking through the button being dragged */
+    const slotAt = (x, y) => {
+      for (const hit of document.elementsFromPoint(x, y)) {
+        const slot = hit.closest('[data-slot]');
+        if (slot && gridContainer.contains(slot) && (!drag || slot !== drag.el)) return slot;
+      }
+      return null;
+    };
+    const clearTarget = () => {
+      gridContainer.querySelectorAll('.drop-target').forEach(n => n.classList.remove('drop-target'));
+    };
+    const end = () => {
+      if (!drag) return;
+      const { el, pointerId } = drag;
+      drag = null; /* first: the release below fires lostpointercapture */
+      try { el.releasePointerCapture(pointerId); } catch {}
+      el.classList.remove('dragging');
+      el.style.transform = '';
+      clearTarget();
+    };
+
+    gridContainer.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (drag && drag.active) return; /* a second finger does not take over the drag */
+      const el = e.target.closest('.remote-btn[data-slot]');
+      if (!el || !gridContainer.contains(el)) return;
+      drag = { el, pointerId: e.pointerId, from: Number(el.getAttribute('data-slot')),
+               layout: this.activeLayout, x0: e.clientX, y0: e.clientY, active: false };
+      /* captured from the press on, so the release comes back here even outside the grid */
+      try { el.setPointerCapture(e.pointerId); } catch {}
+    });
+
+    gridContainer.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) { end(); return; } /* released unseen */
+      const dx = e.clientX - drag.x0;
+      const dy = e.clientY - drag.y0;
+      if (!drag.active) {
+        if (Math.hypot(dx, dy) < THRESHOLD) return;
+        drag.active = true;
+        drag.el.classList.add('dragging');
+      }
+      drag.el.style.transform = `translate(${dx}px, ${dy}px)`;
+      clearTarget();
+      const target = slotAt(e.clientX, e.clientY);
+      if (target && target !== drag.el) target.classList.add('drop-target');
+    });
+
+    gridContainer.addEventListener('pointerup', async (e) => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (!drag.active) { end(); return; }
+      const { from, layout } = drag;
+      const target = slotAt(e.clientX, e.clientY);
+      end();
+      this.dragClickUntil = Date.now() + 400; /* the click that follows the drop is not a tap */
+      if (!target || layout !== this.activeLayout) return; /* the page changed under the drag */
+      const to = Number(target.getAttribute('data-slot'));
+      if (!Number.isInteger(to) || to === from) return;
+      await this.moveGridSlot(from, to);
+    });
+
+    const endOwn = (e) => { if (drag && e.pointerId === drag.pointerId) end(); };
+    gridContainer.addEventListener('pointercancel', endOwn);
+    gridContainer.addEventListener('lostpointercapture', endOwn);
+  }
+
+  consumeDragClick() {
+    if (this.dragClickUntil && Date.now() < this.dragClickUntil) {
+      this.dragClickUntil = 0;
+      return true;
+    }
+    return false;
+  }
+
+  async moveGridSlot(from, to) {
+    const grid = this.activeLayout.grid;
+    if (!Array.isArray(grid)) return;
+    while (grid.length < 40) grid.push(null);
+    const moving = grid[from];
+    grid[from] = grid[to] || null;
+    grid[to] = moving || null;
+    for (const i of [from, to]) {
+      if (grid[i] && typeof grid[i] === 'object') grid[i].id = `btn_${Math.floor(i / 5)}_${i % 5}`;
+    }
+    try {
+      await saveRemoteLayout(this.currentScope, this.currentTarget.id, this.activeLayout);
+      await this.triggerHaptic();
+    } finally {
+      this.updateDOM(); /* the screen shows the grid as it is, also when the save failed */
+    }
   }
 
   createGridButtonEl(btn, slotIndex) {
@@ -59,6 +161,7 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       if (this.editMode) {
+        if (this.consumeDragClick()) return;
         this.openSlotEditorModal(btn, slotIndex);
         return;
       }

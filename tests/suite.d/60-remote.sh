@@ -1,6 +1,6 @@
 # Remote power, watchdog and shell scripts; remote UI screens and state
 
-REMOTE_TEST_SRCS=("$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c
+REMOTE_TEST_SRCS=("$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_sleep,remote_ui_ha,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav}.c
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c)
 
 # Suspend gates, the reboot decision after leaving the cradle, the last look before a suspend,
@@ -31,6 +31,15 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
 SETTINGS_FILES_DIR="$(mktemp -d /tmp/hng_settings_files.XXXXXX)"
 HARMONY_MOCK_DIR="$SETTINGS_FILES_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_settings_files"
 rm -rf "$SETTINGS_FILES_DIR"
+
+# Home Assistant entities on the remote (discussion #351 phase 2): hub_rf's catalog frames decoded,
+# the screens from the device list down to an action, held actions, Back on every level
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_ha" \
+    "$SCRIPT_DIR/test_remote_ha.c" "$SCRIPT_DIR/test_remote_ha_hub.c" "$REPO_ROOT/payload/source/rf_ha.c" \
+    "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+REMOTE_HA_DIR="$(mktemp -d /tmp/hng_remote_ha.XXXXXX)"
+HARMONY_MOCK_DIR="$REMOTE_HA_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_ha"
+rm -rf "$REMOTE_HA_DIR"
 
 # Streamed config push on the remote: frames taken only in order, none outside a push
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_stream_rx" \

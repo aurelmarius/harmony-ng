@@ -33,6 +33,10 @@ void send_remote_config_backup_rf(void);
 void rf_send_activity_start(const char *act_id);
 void rf_send_help_request(const char *act_id);
 void rf_send_help_answer(const char *dev_id, bool on);
+/* Sleep Timer: minutes 1..240 start it, 0 cancels it, RF_SLEEP_QUERY asks for the state */
+void rf_send_sleep_request(const char *act_id, uint16_t minutes);
+/* Home Assistant: an entity's action (rf_proto.h RF_MSG_HA_ACTION) */
+void rf_send_ha_action(uint8_t entity, uint8_t action, uint16_t tag, uint8_t flags, uint8_t reqno);
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label);
 int build_combined_activity_sequence(const char *from_id, const char *to_id, rf_act_step_t *out_steps, int max_steps, uint32_t *out_total_ms);
 

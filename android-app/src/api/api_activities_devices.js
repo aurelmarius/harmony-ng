@@ -110,8 +110,18 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
             raw: rawStr
           };
           if (isCombined) cmdObj.transport = c.transport || (dev.transports || ['ir'])[0];
+          /* Home Assistant ("ha" transport, API.md 3.11): an entity and an action, no code */
+          const isHaCmd = String(dev.type || '') === 'HomeAssistant' || c.transport === 'ha';
+          if (isHaCmd) {
+            cmdObj.transport = 'ha';
+            cmdObj.entityId = c.entityId || '';
+            cmdObj.action = c.action || '';
+            if (c.unavailable) cmdObj.unavailable = true;
+          }
           const cmdNet = isCombined ? (cmdObj.transport === 'http' || cmdObj.transport === 'tcp') : isNet;
-          if (cmdNet) {
+          if (isHaCmd) {
+            /* no infrared fields */
+          } else if (cmdNet) {
             for (const k of ['httpMethod', 'httpPath', 'httpBody', 'httpContentType', 'httpHeaders', 'tcpPayload', 'tcpFormat']) {
               if (c[k] !== undefined) cmdObj[k] = c[k];
             }
@@ -208,6 +218,15 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
       }
     }
     return this.postJson('/api/activity-stop', {});
+  }
+
+  /* Activity sleep timer (issue #338): the state, a start (minutes 1..240) or a cancel (0) */
+  async getSleepTimer() {
+    return this.request('/api/sleep-timer');
+  }
+
+  async setSleepTimer(minutes) {
+    return this.postJson('/api/sleep-timer', { minutes: Number(minutes) || 0 });
   }
 
   async cancelActivity() {

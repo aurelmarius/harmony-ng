@@ -47,6 +47,8 @@ static void set_view(const render_options_t *o) {
     g_link_panel_open = false;
     g_charging_page_until_ms = 0;
     ui_help_close();
+    ui_sleep_close();
+    ui_ha_close();
     if (strcmp(v, "charging") == 0) {
         g_current_view = VIEW_ACTIVITIES;
         g_charging_page_until_ms = (uint32_t)(get_monotonic_ms() + 60000) | 1;
@@ -95,6 +97,30 @@ static void set_view(const render_options_t *o) {
             ui_help_handle_key(106); /* No */
             ui_help_handle_key(28);
         }
+    } else if (strcmp(v, "sleep") == 0 || strcmp(v, "sleep-on") == 0) {
+        /* The Sleep Timer screen over the activity screen, as the Hub's answer leaves it: no timer,
+         * or one with 28 minutes left; --select picks the button (0..7 durations, 8 Cancel) */
+        g_current_view = VIEW_DEVICES;
+        ui_sleep_open();
+        rf_frame_t f = {0};
+        f.payload[0] = strcmp(v, "sleep-on") == 0 ? RF_SLEEP_ON : RF_SLEEP_OFF;
+        f.payload[1] = strcmp(v, "sleep-on") == 0 ? 28 : 0;
+        ui_sleep_on_status(&f);
+        if (o->select >= 0 && o->select <= 8) ui_sleep_preview(strcmp(v, "sleep-on") == 0, f.payload[1], o->select);
+    } else if (strncmp(v, "ha-", 3) == 0) {
+        /* The Home Assistant screens over the device list (data/ha_entities.json under the root):
+         * ha-domains, ha-entities (of the domain of entity --ha-entity, else the first) and
+         * ha-actions (of entity --ha-entity, default 0); --select picks the row or button and
+         * --ha-result the answer shown under the title (rf_proto.h RF_HA_RES_*) */
+        g_current_view = VIEW_DEVICE_BROWSER;
+        g_browse_dev = -1;
+        int dev = -1;
+        for (int i = 0; i < g_rf_device_count && dev < 0; i++) {
+            if (remote_ha_is_device(i)) dev = i;
+        }
+        g_browse_sel = dev >= 0 ? dev : 0;
+        int level = strcmp(v, "ha-actions") == 0 ? 2 : strcmp(v, "ha-entities") == 0 ? 1 : 0;
+        ui_ha_preview(dev, level, o->ha_entity > 0 ? o->ha_entity - 1 : (level == 2 ? 0 : -1), o->select, o->ha_result - 1);
     } else if (strcmp(v, "sync") == 0) {
         g_is_syncing_config = true;
         g_sync_chunk_count = o->sync_done;

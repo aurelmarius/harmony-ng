@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include "rf_sync.h"
+#include "rf_sleep.h"
+#include "rf_ha.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -681,6 +683,8 @@ void *activity_sync_worker(void *arg) {
                     rf_send_hub_activity_sync_state(cur_act, ++g_tx_seq, RF_ACT_SYNC_COMPLETE);
                 }
             }
+            rf_sleep_poll(); /* the sleep timer icon on the remotes */
+            rf_ha_poll();    /* the Home Assistant entities on the remotes */
         }
         usleep(200000);
     }

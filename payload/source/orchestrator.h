@@ -95,10 +95,30 @@ int orch_switch_activity(const char *target_activity_id, int dry_run,
  * is one, 0 when the queue is empty (buf is then ""). */
 int orch_get_queued_activity(char *buf, size_t len);
 
+/* The activity, state, busy, sending and queued request read together, in one hold of the
+ * orchestrator's lock. Read one by one, a reader could take "not busy" from the end of one
+ * transition and "nothing queued" from the start of the queued one, and report an idle Hub
+ * that was about to switch. */
+typedef struct {
+    char activity[32];
+    char target[32];  /* where a running transition goes ("-1": a power off); activity when not busy */
+    orch_state_t state;
+    int busy;
+    int sending;
+    char queued[32]; /* "" when nothing is queued */
+} orch_status_t;
+void orch_get_status(orch_status_t *st);
+
 /*
  * Power off all devices in current activity.
  */
 int orch_power_off(int dry_run, char *preview_json, size_t preview_len);
+
+/* Power off, only while the Hub is in act_id or going to it (a Help re-send) with no other
+ * activity queued: the check and the start are one step, so a switch that begins at the same
+ * moment is not followed by a power off queued behind it. Returns as orch_power_off(), or -3
+ * when the Hub is elsewhere (nothing done). The sleep timer's expiry. */
+int orch_power_off_if_in(const char *act_id);
 
 /*
  * Help: re-send the running activity's start sequence as if starting from Power

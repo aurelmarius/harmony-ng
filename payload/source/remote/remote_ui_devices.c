@@ -16,6 +16,8 @@ void execute_active_dev_cmd(int filtered_idx) {
             trigger_activity_switch(g_switching_target_id, label);
         } else if (atype == 3) {
             trigger_activity_switch("-1", "PowerOff");
+        } else if (atype == RF_ATYPE_SLEEP_MENU) {
+            ui_sleep_open();
         } else {
             const char *ctx = g_active_activity_id;
             rf_send_screen_button_press(ctx, btn_idx, label);
@@ -114,6 +116,7 @@ void open_device_browser(void) {
 
 void open_device_from_card(int dev) {
     if (dev < 0 || dev >= g_rf_device_count) return;
+    if (ui_ha_open(dev)) return; /* the Home Assistant screens, over the card; Back returns to it */
     s_card_view = (int)g_current_view;
     g_current_view = VIEW_DEVICE_BROWSER;
     g_browse_dev = dev;
@@ -147,6 +150,7 @@ void device_browser_activate(int n) {
     if (n < 0 || n >= browser_item_count()) return;
     g_browse_sel = n;
     if (g_browse_dev < 0) {
+        if (ui_ha_open(n)) return; /* its entities in place of its command list */
         g_browse_dev = n;
         g_browse_sel = 0;
         return;

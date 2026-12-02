@@ -1,6 +1,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_power.h"
+#include "remote_ui.h"
 #include "remote_stock_icons.h"
 #include "remote_fb.h"
 
@@ -387,7 +388,8 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/106.png");
     } else if (strstr(low, "stop")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/footer/close.png");
-    } else if (strstr(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
+    } else if (rf_has_word(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
+        /* "ff" as a word only: inside "Off" or "LED-Hol: Off" it is not fast forward */
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/76.png");
     } else if (strstr(low, "rew") || strstr(low, "rewind")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/131.png");
@@ -522,7 +524,7 @@ void init_act_triggers(void) {
 }
 
 void add_act_trigger(const rf_button_t *b) {
-    if (b->context_type != 0x00 || b->action_type < 0x02 || b->action_type > 0x04) return;
+    if (b->context_type != 0x00 || b->action_type < 0x02 || b->action_type > RF_ATYPE_SLEEP_MENU) return;
     activity_trigger_btn_t *t = &g_act_triggers[g_act_trigger_count];
     /* a chunk sent again after a lost ACK must not add the trigger a second time */
     for (int i = 0; i < g_act_trigger_count; i++) {
@@ -651,6 +653,7 @@ void save_rf_config(void) {
 }
 
 void load_rf_config(void) {
+    remote_ha_load(); /* the Home Assistant entities, kept apart (remote_ui_ha.c) */
     char fs_path[256];
     FILE *f = fopen(remote_fs_path(RF_CONFIG_FILE, fs_path, sizeof(fs_path)), "r");
     if (!f) return;

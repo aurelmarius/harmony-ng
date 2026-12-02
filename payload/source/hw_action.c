@@ -11,6 +11,7 @@
 #include "hub_events.h"
 #include "ble_adv_payload.h"
 #include "plugin_mgr.h"
+#include "ha_bridge.h"
 #include "net_device.h"
 #include "net_action.h"
 #include "cJSON.h"
@@ -839,6 +840,17 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
     int combined = device_is_combined(target_dev);
     if (!target_cmd && (combined || (!is_mqtt && !is_plugin))) {
         return -6;
+    }
+
+    /* Home Assistant (ha_bridge.h): a command on the "ha" transport (any command of the Home
+     * Assistant device, or one a combined device sends on "ha") is an ha_command event to the
+     * integration, sent and answered outside the send lock below, so a slow service never holds
+     * other devices. A combined device's "ha" command whose transport is off its list falls
+     * through to the refusal below. */
+    if (device_is_homeassistant(target_dev) ||
+        (target_cmd && device_is_combined(target_dev) && device_command_transport(target_dev, target_cmd) == DEV_TR_HA)) {
+        if (!target_cmd) return -6;
+        return ha_bridge_send_command(target_cmd, action);
     }
 
     check_and_trigger_bt_reconnect_for_command(devs, target_id_str[0] ? target_id_str : target, dev_name, command);

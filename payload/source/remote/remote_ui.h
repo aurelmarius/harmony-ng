@@ -30,6 +30,7 @@ typedef struct {
     int update_x, update_w;
     int nav_x, nav_w;
     int link_x, link_w;
+    int sleep_x;          /* the sleep timer icon while a timer runs, else -1 */
     link_quality_t link;
 } header_layout_t;
 
@@ -137,6 +138,49 @@ void ui_help_tick(uint64_t now);
 void render_help(void);
 bool ui_help_handle_key(int code);
 void ui_help_handle_tap(int x, int y);
+
+/* Sleep Timer (remote_ui_sleep.c, issue #338): opened by a screen button or a key bound to the
+ * Hub's sleep timer; the durations and Cancel, the pick goes to the Hub */
+void ui_sleep_open(void);
+void ui_sleep_close(void);
+bool ui_sleep_active(void);
+void ui_sleep_on_status(const rf_frame_t *f);
+void ui_sleep_tick(uint64_t now);
+void render_sleep(void);
+bool ui_sleep_handle_key(int code);
+void ui_sleep_handle_tap(int x, int y);
+/* A timer runs on the Hub (as it last said, until the end it gave): the status bar icon */
+bool ui_sleep_timer_running(void);
+/* The renderer: the screen in a given state, without the Hub */
+void ui_sleep_preview(bool active, int minutes_left, int sel);
+
+/* Home Assistant entities (remote_ui_ha.c, discussion #351): the catalog the Hub sends
+ * (RF_MSG_HA_ENTITY_CHUNK, kept in /data/ha_entities.json) and the screens that show it in
+ * place of the Home Assistant device's command list */
+void remote_ha_load(void);
+void remote_ha_on_chunk(const rf_frame_t *f);
+/* The catalog's tag for the VERSION_REPORT (0: none) and its entity count */
+uint16_t remote_ha_tag(void);
+int remote_ha_count(void);
+/* The device (an index into g_rf_devices) is the Home Assistant device and has entities */
+bool remote_ha_is_device(int dev);
+/* Opens the screens for that device; false when it is not the Home Assistant device */
+bool ui_ha_open(int dev);
+void ui_ha_close(void);
+/* One level up (closes from the first level) */
+void ui_ha_back(void);
+bool ui_ha_active(void);
+void ui_ha_on_result(const rf_frame_t *f);
+void ui_ha_tick(uint64_t now);
+void render_ha(void);
+void render_list_scrollbar_ha(void);
+bool ui_ha_handle_key(int code);
+void ui_ha_handle_tap(int x, int y);
+void ui_ha_handle_swipe(int dx, int dy);
+/* The renderer and tests: a level (0 domains, 1 entities, 2 actions of entity) without the Hub,
+ * and what the screen shows (level 0 closed, 1 domains, 2 entities, 3 actions) */
+void ui_ha_preview(int dev, int level, int entity, int sel, int result);
+void ui_ha_state(int *level, int *sel, int *entity);
 
 #ifdef __cplusplus
 }

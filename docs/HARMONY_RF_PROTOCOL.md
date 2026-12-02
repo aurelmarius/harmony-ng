@@ -262,6 +262,11 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x30` | `RF_MSG_WAKE` | Hub -> Remote | Turn the screen on (ACK'd); a remote in light standby still receives frames. Remotes without it drop it as unknown and send no ACK |
 | `0x31` | `RF_MSG_UNIT_ID` | Remote -> Hub | The remote's factory unit id and skin id (ACK'd); sent right after every `RF_MSG_VERSION_REPORT` by remotes that report `RF_CAP_UNIT_ID`. A Hub without it drops the frame as unknown |
 | `0x32` | `RF_MSG_BUTTON_ICON` | Hub -> Remote | The icon of an on-screen button, right after its `RF_MSG_BUTTON_LIST_CHUNK` (ACK'd); only for remotes that report `RF_CAP_BUTTON_ICONS` |
+| `0x33` | `RF_MSG_SLEEP_REQUEST` | Remote -> Hub | Sleep Timer: start, cancel or ask about the Hub's sleep timer (issue #338) |
+| `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
+| `0x35` | `RF_MSG_HA_ENTITY_CHUNK` | Hub -> Remote | Home Assistant: one piece of one exported entity's name or area (ACK'd); in the config push after the device command names, and alone when the catalog changes; only to remotes that report `RF_CAP_HA_ENTITIES` |
+| `0x36` | `RF_MSG_HA_ACTION` | Remote -> Hub | Home Assistant: run an entity's action (not ACK'd; answered with `RF_MSG_HA_RESULT`) |
+| `0x37` | `RF_MSG_HA_RESULT` | Hub -> Remote | Home Assistant: the answer to `RF_MSG_HA_ACTION` (ACK'd) |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -281,6 +286,16 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x20` `RF_CAP_HELP_KEY`: understands Help keys in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x04`)
   - `0x40` `RF_CAP_STREAM_PUSH`: takes a streamed config push (see `RF_MSG_CONFIG_END`)
   - `0x80` `RF_CAP_BUTTON_ICONS`: stores and ACKs `RF_MSG_BUTTON_ICON` (the icons of on-screen buttons)
+- `payload[5]`: Capabilities, second byte (bits 8 to 15 of `RF_CAP_*`). Older remotes send `0x00`.
+  - `0x01` (`RF_CAP_SLEEP_TIMER`, `0x0100`): has the Sleep Timer screen: understands
+    `RF_ATYPE_SLEEP_MENU` in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x05`) and
+    `RF_MSG_SLEEP_STATUS`
+  - `0x02` (`RF_CAP_HA_ENTITIES`, `0x0200`): has the Home Assistant pages: understands
+    `RF_MSG_HA_ENTITY_CHUNK` and `RF_MSG_HA_RESULT`, and sends `payload[6..7]`
+- `payload[6..7]`: Remotes with `RF_CAP_HA_ENTITIES`: the tag of the Home Assistant catalog they
+  hold, little endian (0: none). Older remotes send a 6-byte report.
+
+  The Hub stores both bytes as one 16-bit `caps`.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
@@ -336,6 +351,112 @@ Help re-sends the running activity's commands except power toggles, then asks ab
 `RF_MSG_HELP_ANSWER`:
 - `payload[0]`: `1` the device is on, `0` it is off
 - `payload[1..8]`: Device ID, NUL-padded
+
+#### Sleep Timer: `RF_MSG_SLEEP_REQUEST` (`0x33`), `RF_MSG_SLEEP_STATUS` (`0x34`)
+The Hub's sleep timer (issue #338) powers off the running activity when it runs out. The remote's
+Sleep Timer screen shows its state, the durations and Cancel:
+
+1. When the screen opens, the remote sends `RF_MSG_SLEEP_REQUEST` with `RF_SLEEP_QUERY`, and
+   repeats it every 2 s, up to 3 times, until a status comes.
+2. hub_rf asks the daemon (`GET /api/sleep-timer`, on its own thread) and replies with
+   `RF_MSG_SLEEP_STATUS`.
+3. A picked duration or Cancel is one more `RF_MSG_SLEEP_REQUEST` with the minutes (`0` =
+   cancel), repeated the same way; hub_rf calls `POST /api/sleep-timer` with the minutes and the
+   activity the screen showed, and replies with the new state. When the Hub has left that activity
+   meanwhile (someone switched it from the web UI or another remote), the daemon refuses and the
+   reply says so (`0x04`), so a stale screen never times another activity.
+
+Each reply carries `RF_SLEEP_REPLY` and the minutes of the request it answers; the remote takes
+as its answer only the reply to the request it waits for, and treats every other status (the
+unasked state below, a reply to an earlier request) as an update of the state shown.
+
+hub_rf answers from a short-lived thread, acknowledged. A request it refuses at once (minutes out
+of range, no thread) is answered from the RF receive thread without an ACK request, since that
+thread could not receive the ACK.
+
+The Hub also sends `RF_MSG_SLEEP_STATUS` unasked, so a remote can show that a timer runs (a
+stopwatch in its status bar) whoever set it (web UI, MQTT, another remote) and clear it when the
+timer is cancelled or runs out. The daemon writes `/tmp/sleep_timer` (`<end> <activity>`, the
+end in `CLOCK_MONOTONIC` seconds, which a wall-clock step such as the first SNTP sync after boot
+does not move) while a timer runs and removes it when none does; hub_rf reads it every 200 ms and sends
+each change to every slot whose remote reports `RF_CAP_SLEEP_TIMER`, acknowledged, up to 3
+times. A remote that does not acknowledge (asleep) gets the state again the next time it is
+heard (a key press, `RF_MSG_SYNC_REQUEST`); after its `RF_MSG_VERSION_REPORT` (a restart) it gets
+a running timer again. When hub_rf starts, what a remote shows is not known (it may keep the icon
+of a timer lost in a Hub restart), so each remote gets the state once, "no timer" too. The remote
+keeps the end in wall-clock time and drops the icon itself when it is reached.
+
+`RF_MSG_SLEEP_REQUEST`:
+- `payload[0..1]`: Minutes, little endian: `1`..`240` start the timer (or replace its deadline),
+  `0` cancels it, `0xFFFF` (`RF_SLEEP_QUERY`) only asks for the state
+- `payload[2..13]`: The activity ID the remote shows, NUL-padded; a start is refused (`0x04`)
+  when the Hub is no longer in, or going to, that activity
+
+`RF_MSG_SLEEP_STATUS`:
+- `payload[0]`: `0x00` no timer runs, `0x01` a timer runs, `0x02` refused: no activity runs (or it
+  is being stopped), `0x03` the Hub failed, `0x04` refused: the Hub left the activity the remote
+  showed (`RF_SLEEP_OTHER_ACTIVITY`)
+- `payload[1..2]`: Minutes left while a timer runs, little endian, rounded up
+- `payload[3]`: `0x01` (`RF_SLEEP_REPLY`) when this answers a request, `0x00` when the Hub sends the
+  state unasked
+- `payload[4..5]`: The minutes of the request it answers, little endian (`0xFFFF` for a state
+  request); `0` when unasked
+
+#### Home Assistant entities: `RF_MSG_HA_ENTITY_CHUNK` (`0x35`), `RF_MSG_HA_ACTION` (`0x36`), `RF_MSG_HA_RESULT` (`0x37`)
+The entities the Home Assistant integration exports to the Hub (API.md 3.11) shown on the remote
+(discussion #351, phase 2). A remote without `RF_CAP_HA_ENTITIES` gets none of these frames and
+shows the Home Assistant device's command list, as before. `hub_rf` reads the catalog from the
+daemon's `config/ha_catalog.json` (`payload/source/rf_ha.c`); the remote keeps it in
+`/data/ha_entities.json` (`payload/source/remote/remote_ui_ha.c`).
+
+`RF_MSG_HA_ENTITY_CHUNK` (Hub -> Remote, ACK'd), one piece of one entity's text:
+- `payload[0]`: entity index (0..63); `payload[1]`: entity count (0: the catalog is empty)
+- `payload[2]`: domain code `RF_HA_DOM_*`: 1 `light`, 2 `switch`, 3 `input_boolean`, 4 `cover`,
+  5 `fan`, 6 `scene`, 7 `script`, 8 `button`, 9 `media_player`, 10 `lock`
+- `payload[3]`: bits 0..1 the field (0 name, 1 area); bit 7 `RF_HA_LAST`, the catalog's last frame
+  (the remote saves the catalog then)
+- `payload[4]`: offset of the piece in the field
+- `payload[5..6]`: the catalog tag, little endian: a CRC-16 of the device id and every entity's
+  domain, key, name and area; never 0 with entities, 0 for an empty catalog
+- `payload[7..10]`: the Home Assistant device's id, the 4 bytes of its `RF_MSG_DEVICE_LIST_CHUNK`
+- `payload[11..24]`: 14 bytes of the text, ASCII (the Hub drops the accents of Latin letters and
+  sends other characters as `?`); the rest of a short piece is zero
+
+The frame with index 0, field name and offset 0 starts a catalog: the remote forgets the one it
+had. An entity is one name frame (also for an empty name) and, when it has an area, area frames;
+a name is at most 39 characters, an area 23. An empty catalog is one frame with count 0 and tag 0.
+
+When it is sent: in every config push, after the device command names; alone when the file
+changes, and to a remote whose `RF_MSG_VERSION_REPORT` names another tag (one that does not report
+yet after a `hub_rf` start gets it once). A frame the remote does not acknowledge (three tries)
+stops the send; it is sent again when the remote is heard. While a config push runs nothing is
+sent alone.
+
+The remote shows the entities when the Home Assistant device is opened (the device list, or a
+device row of an activity card): the domains that have entities, a domain's entities (with their
+area), and an entity's action page laid out per domain. The action ids and the order are the
+Hub's table (API.md 3.11); the remote and the Hub share it in `rf_proto.h`
+(`rf_ha_domain_actions`), so the catalog carries no action names.
+
+`RF_MSG_HA_ACTION` (Remote -> Hub, not ACK'd):
+- `payload[0]`: entity index; `payload[1]`: action code `RF_HA_ACT_*` (1 `toggle`, 2 `turn_on`,
+  3 `turn_off`, 4 `brightness_up`, 5 `brightness_down`, 6 `open`, 7 `stop`, 8 `close`,
+  9 `speed_up`, 10 `speed_down`, 11 `run`, 12 `play_pause`, 13 `volume_up`, 14 `volume_down`,
+  15 `mute`, 16 `lock`, 17 `unlock`)
+- `payload[2..3]`: the tag of the catalog the remote shows
+- `payload[4]`: bit 0 `RF_HA_REPEAT`, a held button sending it again (only Dim, Speed and Volume
+  repeat; the remote repeats every 350 ms after 450 ms held)
+- `payload[5]`: the remote's request number, echoed in the answer
+
+The Hub runs it with `POST /api/ha/action` on a worker thread (never on the RF receive thread),
+which waits up to 2 s for Home Assistant, and answers with `RF_MSG_HA_RESULT` (Hub -> Remote,
+ACK'd): `payload[0]` entity index, `payload[1]` action, `payload[2]` result, `payload[3]` the
+request number. Results: `0x00` done, `0x01` Home Assistant not connected, `0x02` no answer in
+time, `0x03` Home Assistant failed it, `0x04` not exported (or the action is not one of the
+domain's, or a held action that does not repeat), `0x05` the remote's catalog is old (its tag is
+not the Hub's: the Hub sends the catalog again), `0x06` busy (an action of this remote is still
+running; a held repeat that arrives then is dropped without an answer). The remote shows the
+result under the title and shows "Hub not answering" when nothing comes within 4 s.
 
 #### `RF_MSG_SETTINGS_PUSH` (`0x0E`)
 Hub -> remote, 24 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`) and read by
@@ -490,8 +611,17 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `payload[2]`: `0x01` on-screen button, `0x00` hard key.
   - `payload[3..11]`: Activity ID (9 bytes): the activity the on-screen button belongs to (`"-1"` = nothing running), the activity a hard key starts (`"-1"` for a stop key), or the activity a Help key belongs to.
   - `payload[12..23]`: Label (12 bytes); for a hard key, the button name.
-  - `payload[24]`: `0x01` device command, `0x02` activity start, `0x03` activity stop, `0x04` Help.
+  - `payload[24]`: `0x01` device command, `0x02` activity start, `0x03` activity stop, `0x04` Help,
+    `0x05` Sleep Timer (`RF_ATYPE_SLEEP_MENU`: opens the remote's Sleep Timer screen).
 - Only these entries are sent: the hard keys that start or stop an activity (the remote plays the switch by itself), the hard keys mapped to Help (`"type": "help"`) for a remote that reports `RF_CAP_HELP_KEY`, and the on-screen buttons. Every other hard-key mapping stays on the Hub, which maps the raw key. The start, stop and Help keys come first, at most 15, plus a `PwrOff` stop key when no activity maps one; then the on-screen buttons of every activity, up to 255 entries in all.
+- A hard key bound to the Sleep Timer screen in the fallback layout (`"-1"`, else `"default"`) is
+  sent once for each activity that does not map that key itself, with that activity as its
+  context: the remote opens the screen only for a key of the running activity.
+- An on-screen button or a hard key bound to `{"action": "sleep_timer"}` without `minutes` is
+  sent with `0x05` to a remote that reports `RF_CAP_SLEEP_TIMER`, which opens its Sleep Timer
+  screen on it (a hard key only in its own activity, as a Help key). An older remote gets such a
+  button as a plain one (`0x01`): its press reaches the Hub, which does nothing for it; such a key
+  stays on the Hub.
 - A Help key opens the remote's Help screen while its activity runs (`RF_MSG_HELP_REQUEST`); in another activity the key goes to the Hub as a raw key. An older remote never gets Help keys: the Hub maps the raw key and calls `POST /api/activity/help`, which re-sends the running activity's commands without the power questions.
 
 #### `RF_MSG_BUTTON_ICON` (`0x32`)

@@ -322,6 +322,35 @@ void rf_send_help_answer(const char *dev_id, bool on) {
     printf("[*] RF TX HELP_ANSWER: %s is %s\n", dev_id, on ? "on" : "off");
 }
 
+void rf_send_sleep_request(const char *act_id, uint16_t minutes) {
+    if (g_rf_fd < 0) return;
+    rf_frame_t f;
+    uint8_t payload[25] = {0};
+    payload[0] = (uint8_t)(minutes & 0xFF);
+    payload[1] = (uint8_t)(minutes >> 8);
+    strncpy((char *)&payload[2], act_id, 12);
+    rf_build_frame(&f, g_remote_slot, RF_MSG_SLEEP_REQUEST, ++g_tx_seq, 0, payload, 14);
+    rf_send_frame(&f);
+    if (minutes == RF_SLEEP_QUERY) printf("[*] RF TX SLEEP_REQUEST: state (%s)\n", act_id);
+    else printf("[*] RF TX SLEEP_REQUEST: %u min (%s)\n", (unsigned)minutes, act_id);
+}
+
+void rf_send_ha_action(uint8_t entity, uint8_t action, uint16_t tag, uint8_t flags, uint8_t reqno) {
+    if (g_rf_fd < 0) return;
+    rf_frame_t f;
+    uint8_t payload[25] = {0};
+    payload[0] = entity;
+    payload[1] = action;
+    payload[2] = (uint8_t)(tag & 0xFF);
+    payload[3] = (uint8_t)(tag >> 8);
+    payload[4] = flags;
+    payload[5] = reqno;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_HA_ACTION, ++g_tx_seq, 0, payload, 6);
+    rf_send_frame(&f);
+    printf("[*] RF TX HA_ACTION: entity %u, %s%s (request %u)\n", (unsigned)entity, rf_ha_action_id(action) ? rf_ha_action_id(action) : "?",
+           (flags & RF_HA_REPEAT) ? ", held" : "", (unsigned)reqno);
+}
+
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;
@@ -515,7 +544,11 @@ void send_version_report_rf(void) {
     payload[3] = (uint8_t)g_config_version;
     payload[4] = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_UNIT_ID | RF_CAP_DEVICE_CMDS | RF_CAP_SWITCH_START |
                  RF_CAP_HELP_KEY | RF_CAP_STREAM_PUSH | RF_CAP_BUTTON_ICONS;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 5);
+    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_HA_ENTITIES) >> 8);  /* the second byte of the capabilities */
+    uint16_t ha_tag = remote_ha_tag();  /* the Home Assistant catalog it holds */
+    payload[6] = (uint8_t)(ha_tag & 0xFF);
+    payload[7] = (uint8_t)(ha_tag >> 8);
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 8);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u)\n", maj, min, pat, g_config_version);
     /* A Hub without RF_MSG_UNIT_ID drops the frame like any unknown type: no cost */

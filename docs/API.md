@@ -42,7 +42,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "ha_entities"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -96,7 +96,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
   - `capabilities`: flags of the features compiled into this firmware, independent of settings:
     `events` (event bus, pushed WebSocket messages 10.8 to 10.13), `snapshot` (10.14), `ws_auth`
     (11.4), `ws_keepalive` (10.15), `ir_raw` (5.4), `ir_capture` (5.5), `mdns` (1.11), `legacy`
-    (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`).
+    (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`), `ha_entities` (Home Assistant
+    entities: `ha_catalog`, `ha_command`, `GET /api/ha/catalog`, 3.11 and 10.7e).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1018,7 +1019,7 @@ A device of type `Combined` sends each command over its own transport, so one de
 infrared, Bluetooth, HTTP, TCP, MQTT and plugin commands (a TV driven by its plugin, with IR for
 the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 - `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
-  `plugin`. The first is the transport of a command that names none (or an unknown name).
+  `plugin`, `ha` (Home Assistant, 3.11). The first is the transport of a command that names none (or an unknown name).
 - The settings of each listed transport are the usual device fields: `controlPort` (IR),
   `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
   (plugin). The HTTP and TCP connections are the objects `http` and `tcp`, with the fields of an
@@ -1078,6 +1079,101 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
    {"name": "Status", "transport": "http", "httpPath": "/goform/formMainZone_MainZoneXml.xml"},
    {"name": "HDMI 1", "transport": "ir", "keyCode": "0000 006D ...", "port": 2}]}
 ```
+
+---
+
+### 3.11 Home Assistant Entities
+The [ha-harmony-ng](https://github.com/alexdelprete/ha-harmony-ng) integration can export
+Home Assistant entities to the Hub (its options, "Export to Harmony NG"). It sends them over the
+WebSocket it holds (`ha_catalog`, 10.7e), and the Hub sends their actions back on the same socket
+(`ha_command`), so the Hub needs no Home Assistant token, no MQTT topic and no automation.
+
+- The catalog (at most 64 entities) is kept in RAM and in `config/ha_catalog.json`, so the
+  entities stay after a reboot without Home Assistant. One integration at a time: the last
+  catalog wins.
+- Home Assistant is a transport of its own, `ha`: a command names an exported entity and one
+  of its actions, and has no code:
+  `{"name": "Living lights: Toggle", "transport": "ha", "entityId": "light.living", "action": "toggle"}`.
+  It works wherever a device command does (keys, screen buttons, activity steps,
+  `POST /api/ir-send`, `send_command`). A command whose entity left the catalog stays, with
+  `"unavailable": true` (sent, it fails with `404`), so no binding breaks silently.
+- One device of type `HomeAssistant`, named **Home Assistant**, is created with the first
+  catalog, with one command per entity action, named `<entity name>: <action>`. The integration
+  is the source of its commands: the Hub adds them, finds them again by entity and action (a name
+  changed on the Hub stays), and never removes or renames them. Its icon is
+  `custom_home_assistant.png`, a small custom icon compiled into the Hub and written to
+  `custom_icons` once there are entities (served and sent to the remotes like an uploaded icon);
+  an icon the user picks stays.
+- The device is managed by the integration: `POST /api/device-save` (`/ir/device`) keeps its
+  type and transports (a request that changes them, or names a plugin, is refused with `400`), and
+  no other device can take the type `HomeAssistant`, nor can a second one be made by hand
+  (`400`). Its name, icon and settings, and its commands' names, can be changed. Its id is kept with
+  the catalog (`deviceId` in `config/ha_catalog.json` and in `GET /api/ha/catalog`): the Hub finds
+  the device by that id first, then by its type, and never makes a second one. Deleted on the Hub,
+  it comes back at the next catalog with the same id (a new one only when another device has
+  taken it), so key maps, screen buttons and activity steps that name it work again; commands
+  renamed on the Hub come back with their default names.
+- `ha` can also be one of the transports of a combined device (3.10): a "Living" device with the
+  TV's infrared commands and a `Living lights: Toggle` on `ha`. The Home Assistant device itself is
+  never converted: a combined device adds Home Assistant commands, one exported entity action
+  each (the web UI's Devices Setup has a picker, "+ Home Assistant"), and its first one adds `ha`
+  to its `transports`. Its `ha` commands follow the catalog like the Home Assistant device's
+  (unavailable while their entity is not exported).
+- By hand: `POST /api/command-save` renames a command on `ha` (its entity and action stay), and
+  adds one to a combined device when the request has `"transport": "ha"` and an `entityId` and
+  `action` the catalog exports (`ha` joins the device's `transports` when it was not there). Anything else is refused with `400`: a code for an
+  `ha` command, a new command on the Home Assistant device, an `HA:` code on any device, and any
+  `ha` command in `POST /api/commands-batch`. `POST /api/command-delete` removes a Home Assistant
+  device's command only while it is unavailable (`409` otherwise: it would come back with the
+  next catalog).
+- The first test build kept these commands as `keyCode` `"HA:<entity_id>:<action>"` on a device
+  of type `homeassistant`: the Hub converts them at load, keeping the device's id and the
+  commands' names, so key maps, screen buttons and activity steps keep working.
+- The actions of each domain (the same table on both sides):
+
+| Domain | Actions (`action` id: command name part) |
+|---|---|
+| `light` | `toggle`: Toggle, `turn_on`: On, `turn_off`: Off, `brightness_up`: Dim +, `brightness_down`: Dim - |
+| `switch`, `input_boolean` | `toggle`: Toggle, `turn_on`: On, `turn_off`: Off |
+| `cover` | `open`: Open, `stop`: Stop, `close`: Close |
+| `fan` | `toggle`: Toggle, `turn_on`: On, `turn_off`: Off, `speed_up`: Speed +, `speed_down`: Speed - |
+| `scene`, `script`, `button` | `run`: Run |
+| `media_player` | `play_pause`: Play/Pause, `volume_up`: Vol +, `volume_down`: Vol -, `mute`: Mute, `turn_on`: On, `turn_off`: Off |
+| `lock` | `lock`: Lock, `unlock`: Unlock |
+
+- Sending: a sender that can wait (`POST /api/ir-send`, keys from the remotes) waits up to 2 s
+  for Home Assistant's answer: `200` when it ran, `502` when Home Assistant reported an error,
+  `504` without an answer in time, `503` `"Home Assistant not connected"` at once when no
+  integration is connected. The main loop's senders (`send_command` over the WebSocket or MQTT,
+  activity steps) do not wait: they report `503` when no integration is connected (an activity
+  step is then not sent and is reported like other unsent steps, `activity_progress` `error`
+  -1101 and `failedSteps`), otherwise success, and the answer is only logged. A held key repeats only Dim ±, Speed ± and Vol ±; a release sends nothing.
+
+#### `GET /api/ha/catalog`
+The catalog, with each action's command name on the device, and `deviceId`, the Home Assistant
+device's id (`null` before the first one). User role allowed.
+
+```json
+{"connected": true, "count": 1, "max": 64, "deviceId": "10", "entities": [
+  {"key": "light.living", "domain": "light", "name": "Living lights", "area": "Living",
+   "actions": [{"id": "toggle", "command": "Living lights: Toggle"},
+               {"id": "turn_on", "command": "Living lights: On"},
+               {"id": "turn_off", "command": "Living lights: Off"},
+               {"id": "brightness_up", "command": "Living lights: Dim +"},
+               {"id": "brightness_down", "command": "Living lights: Dim -"}]}]}
+```
+
+#### `POST /api/ha/action`
+Runs an exported entity's action and waits for Home Assistant's answer, as a key from a remote
+does. `hub_rf` sends the actions picked on a remote's Home Assistant pages here
+(`HARMONY_RF_PROTOCOL.md`, `RF_MSG_HA_ACTION`); the action need not be a command on a device.
+Admin role (the Hub's own processes call it over loopback).
+
+- **Request**: `{"entityId": "light.living", "action": "toggle"}`
+- **Response**: `200` `{"ok": true, "entityId": "light.living", "action": "toggle"}`; `400` without
+  `entityId` or `action`; `404` when the entity is not in the catalog or the action not in its
+  domain; `502` Home Assistant reported an error; `503` no integration connected; `504` no answer
+  within 2 s. The error responses carry `"ok": false` and `error`.
 
 ---
 
@@ -1194,6 +1290,40 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
 - With `"dry_run": true` the answer is the plan, as in 4.3 (`"target": "-1"`); while a transition
   runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
+
+### 4.4a Sleep Timer
+#### `GET`, `POST` or `DELETE /api/sleep-timer`
+The Hub powers off the running activity when the timer runs out, as the stock firmware's Sleep
+did: at the end it runs the same power off as 4.4. One timer per Hub, in RAM only (a reboot or a
+daemon restart clears it). It belongs to the activity that runs when it is set (during a switch,
+the activity being started), and is cancelled when that activity is stopped or another one is
+started, by anyone, as soon as that switch begins. A timer that runs out while the Hub is leaving
+its activity, or with another activity queued, powers nothing off.
+- `POST {"minutes": 30}`: 1 to 240 starts it, or replaces the deadline of the one that runs;
+  `{"minutes": 0}` cancels it. `DELETE` cancels it too. `POST` and `DELETE` are open to the user
+  role (11), as 4.4. An optional `"activity": "1"` names the activity the caller showed (a remote's
+  Sleep Timer screen sends it): the start is refused with `409` unless the Hub is in, or going to,
+  that activity, so a screen opened before someone switched activities never times another one.
+- **Response `200 OK`** (also the answer of `GET`), the state after the change:
+  ```json
+  {"active": true, "activity": "1", "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
+  ```
+  While no timer runs: `{"active": false, "activity": null, "minutes": null, "endsAt": null,
+  "remainingS": null}`. `endsAt` is a Unix time in seconds.
+- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240.
+- **Error `409`**: no activity runs, or the running one is being stopped; or, with `activity`, the
+  Hub is no longer in that activity (`"that activity is no longer running"`).
+- On a remote (7.6), a key or an activity's screen button bound to `{"action": "sleep_timer"}`
+  opens the remote's Sleep Timer screen (durations, Cancel, the time left; see
+  docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_SLEEP_REQUEST`). With `"minutes": N` it starts the timer
+  directly (`0` cancels it), also on remotes without that screen. `minutes` is a whole number
+  0..240 or a string holding one; any other value (`null`, `"abc"`, `500`) counts as no
+  `minutes`, so a binding never cancels the timer by mistake. The legacy web UI offers it as
+  "Sleep Timer" in the key editor and as the "Sleep Timer" target of a screen button, and next
+  to Power Off in its activity bar: a list of durations while an activity runs, the time left
+  while a timer runs.
+- Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
+  `<base>/sleep_timer/set` (8.1) starts or cancels it.
 
 ### 4.5 Reset Interlock / Cancel Activity
 #### `POST /api/activity-cancel` or `POST /api/interlock-reset` or `POST /api/activity-reset`
@@ -2145,6 +2275,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **File Persistence**: Slot N (1 to 6) uses `/data/harmony/remote_slot<N>_map.json`. Only `POST /api/rf-mapping-copy` falls back to the old name `/data/harmony/elite_remote_map.json` when slot 1's file is missing.
 - **Remote Model Awareness**: Mappings apply to any paired remote in that slot: a Harmony touchscreen remote (Elite, Ultimate), Harmony Companion, or Harmony Smart Control.
 - **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` is handled before the map and always works. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
+- **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer"}` opens the remote's Sleep Timer screen, where the user picks a duration or Cancel (4.4a); on a remote without that screen the press does nothing. `{"action": "sleep_timer", "minutes": 30}` starts the timer for the running activity directly on the press, `"minutes": 0` cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
 Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept.
@@ -2310,6 +2441,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
+| `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
@@ -2345,6 +2477,7 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/command/<device>/<command>` | any | one command to the device (id or name); a payload that is a plain integer is the command's `value` (plugin commands) |
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
+| `<base>/sleep_timer/set` | minutes, `1`..`240`, or `0` | starts the sleep timer for the running activity (4.4a), `0` cancels it |
 | `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port once |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
@@ -2925,6 +3058,41 @@ from 1 per daemon run, increasing across all types) and `ts` (Unix seconds). Not
 a client that connects later: it fetches the current state over REST (or the `snapshot`, see
 10.14). A client that fails a send is dropped.
 
+#### 10.7e Home Assistant Entities
+The ha-harmony-ng integration's side of 3.11. `ha_catalog` (admin, WebSocket only) replaces the
+catalog; this client then receives the `ha_command` events. Each entity: `key` (the entity id),
+`domain` (optional, must match the key), `name` and `area` (optional). The whole catalog is
+refused (`400`) when it is not an array, has more than 64 entities, an invalid or repeated key,
+or a domain the Hub does not support.
+
+```json
+{"action": "ha_catalog", "msgId": 60, "entities": [
+  {"key": "light.living", "domain": "light", "name": "Living lights", "area": "Living"},
+  {"key": "cover.blinds", "domain": "cover", "name": "Blinds"}]}
+```
+```json
+{"type": "ack", "action": "ha_catalog", "ok": true, "msgId": 60, "count": 2, "max": 64}
+```
+
+A command of the Home Assistant device goes to that client only (not on the event bus, no `seq`):
+
+```json
+{"type": "ha_command", "requestId": 17, "key": "light.living", "action": "toggle", "ts": 1767225600}
+```
+
+The integration runs the service and answers with `ha_command_result` (only the client that sent
+the catalog may; another gets `403`). `error` is optional, for `"ok": false`.
+
+```json
+{"action": "ha_command_result", "msgId": 61, "requestId": 17, "ok": true}
+```
+```json
+{"type": "ack", "action": "ha_command_result", "ok": true, "msgId": 61}
+```
+
+A firmware without this feature answers `ha_catalog` with `{"ok": false, "code": 400, "error":
+"unknown action"}`.
+
 #### 10.8 Activity State
 Sent on every change of the orchestrator state, of the current activity or of the queued request
 (4.3), including cancel and dry runs, and once at daemon start. Same shape as the `get_state` reply
@@ -3039,6 +3207,19 @@ separately for the snapshot. On MQTT the change shows as a new retained `<base>/
 {"type": "ir_capture", "seq": 58, "ts": 1762387260, "ir_capture": true}
 ```
 
+#### 10.13e Sleep Timer
+The sleep timer (4.4a) changed: the state of `GET /api/sleep-timer` and a `reason`: `started`
+(also a new start that replaces the deadline), `cancelled`, `activity_changed` (its activity was
+stopped or another one started), `warning` (once, 60 s before the end of a timer longer than a
+minute) or `expired` (the power off follows). The snapshot (10.14) carries the current state as
+`sleep_timer`.
+```json
+{"type": "sleep_timer", "seq": 70, "ts": 1796029200, "active": true, "activity": "1",
+ "minutes": 30, "endsAt": 1796031000, "remainingS": 1800, "reason": "started"}
+{"type": "sleep_timer", "seq": 84, "ts": 1796031000, "active": false, "activity": null,
+ "minutes": null, "endsAt": null, "remainingS": null, "reason": "expired"}
+```
+
 #### 10.13a MQTT Status
 The broker connection state, pushed when hub_daemon starts, when the client connects or loses the
 broker, and after `POST /api/mqtt-save`. `broker` is empty while MQTT is disabled. Both web UIs
@@ -3062,7 +3243,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "ha_entities"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -3277,7 +3458,7 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha/catalog`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
   | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
@@ -3289,7 +3470,8 @@ With authentication on, each request is checked before its route runs:
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `bt_key`, `bt_text`, `bt_mouse`,
   `ir_raw`. `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
-  `activity_help` and `activity_help_answer` are admin only.
+  `activity_help`, `activity_help_answer` and `ha_catalog` are admin only.
+  `ha_command_result` is accepted from the client that sent the catalog only, whatever its role.
 - A personal access token never has more rights than the account that created it (11.3).
 
 ### 11.6 Account and token routes
