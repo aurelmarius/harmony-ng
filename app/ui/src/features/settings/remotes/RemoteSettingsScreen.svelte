@@ -45,6 +45,7 @@
   } from './remote-config';
   import { RF_SLOT_COUNT, rfActionsLocked } from '../../../lib/services/rf-status';
   import HoldBehaviorCard from './HoldBehaviorCard.svelte';
+  import HaIconsSection from './HaIconsSection.svelte';
 
   /**
    * The settings of the touchscreen remote in one slot (docs/UI_DESIGN.md 7.6 and 10.2, Settings
@@ -394,6 +395,8 @@
       </ListGroup>
     </section>
 
+    <HaIconsSection {http} {snackbar} />
+
     <section class="group">
       <SectionLabel label={t('remote_settings.power')} id="rs-power" />
       <ListGroup labelledby="rs-power">
@@ -485,7 +488,10 @@
     border: 0;
   }
 
-  .group + .group {
+  /* HaIconsSection is its own component, so the rule above cannot see its section */
+  .group + .group,
+  .group + :global(.ha-icons),
+  :global(.ha-icons) + .group {
     margin-top: var(--space-5);
   }
 

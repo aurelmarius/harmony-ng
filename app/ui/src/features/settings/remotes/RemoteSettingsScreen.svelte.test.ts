@@ -13,6 +13,13 @@ import { remoteConfigFixture } from '../../../test/fixtures/rfRemoteConfig';
 import { rfStatusFixture } from '../../../test/fixtures/rfStatus';
 import RemoteSettingsScreen from './RemoteSettingsScreen.svelte';
 
+/** The reads of the remote's own settings, without the Home Assistant icons section's */
+function rfReads(http: { get: { mock: { calls: unknown[][] } } }): string[] {
+  return http.get.mock.calls
+    .map(([path]) => String(path))
+    .filter((path) => path.startsWith('/api/rf/'));
+}
+
 function setup({
   slot = '1',
   answers = [remoteConfigFixture] as (RfRemoteConfig | Error)[],
@@ -22,7 +29,10 @@ function setup({
 } = {}) {
   const posts: { path: string; body: unknown }[] = [];
   const http = {
-    get: vi.fn<(path: string) => Promise<unknown>>(async () => {
+    get: vi.fn<(path: string) => Promise<unknown>>(async (path: string) => {
+      // The Home Assistant icons section reads these on its own (HaIconsSection)
+      if (path === '/api/devices') return { devices: [] };
+      if (path === '/api/ha-bridge/icons') return { ok: true, icons: {} };
       const next = answers.length > 1 ? answers.shift()! : answers[0]!;
       if (next instanceof Error) throw next;
       return next;
@@ -122,7 +132,7 @@ describe('RemoteSettingsScreen', () => {
         }),
       },
     ]);
-    await waitFor(() => expect(http.get).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(rfReads(http)).toHaveLength(2));
     expect(snackbar.show).toHaveBeenCalledWith(
       'Saved. A remote that is asleep gets the settings when it wakes.',
     );
@@ -261,7 +271,7 @@ describe('RemoteSettingsScreen', () => {
 
     params.slot = '3';
     expect(await screen.findByText('Harmony Elite · Slot 3')).toBeTruthy();
-    expect(http.get).toHaveBeenLastCalledWith('/api/rf/remote-config?slot=3');
+    expect(rfReads(http).at(-1)).toBe('/api/rf/remote-config?slot=3');
     expect(row(/Language/)).toHaveTextContent('Italiano');
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
@@ -382,10 +392,7 @@ describe('RemoteSettingsScreen', () => {
     const { http } = setup({ rfStatus: null, answers: [rfStatusFixture, remoteConfigFixture] });
 
     expect(await screen.findByText('Harmony Ultimate · Slot 1')).toBeTruthy();
-    expect(http.get.mock.calls.map(([path]) => path)).toEqual([
-      '/api/rf/status',
-      '/api/rf/remote-config?slot=1',
-    ]);
+    expect(rfReads(http)).toEqual(['/api/rf/status', '/api/rf/remote-config?slot=1']);
   });
 
   it('takes the form away when the RF service stops', async () => {
