@@ -6,6 +6,7 @@
 #include "remote_ui.h"
 #include "remote_rf_ota.h"
 #include "remote_ui_scroll.h"
+#include "remote_ha.h"
 
 #define KEYWORD_COUNT 17
 
@@ -76,7 +77,16 @@ static void set_view(const render_options_t *o) {
         g_current_view = VIEW_DEVICE_BROWSER;
         g_browse_dev = -1;
         g_browse_sel = o->select;
-    } else if (strcmp(v, "device") == 0) {
+    } else if (strcmp(v, "ha-groups") == 0 || strcmp(v, "ha-areas") == 0 || strcmp(v, "ha-group") == 0) {
+        /* the Home Assistant row's groups, by domain or (ha-areas) by area; --select picks the
+           group of ha-group */
+        g_current_view = VIEW_DEVICE_BROWSER;
+        g_ha_group_by_area = strcmp(v, "ha-areas") == 0;
+        g_browse_dev = -1;
+        g_browse_ha = strcmp(v, "ha-group") == 0 ? 2 : 1;
+        g_browse_ha_group = g_browse_ha == 2 ? o->select : 0;
+        g_browse_sel = g_browse_ha == 2 ? 0 : o->select;
+    } else if (strcmp(v, "device") == 0 || strcmp(v, "ha-slider") == 0 || strcmp(v, "ha-device") == 0) {
         g_current_view = VIEW_DEVICE_BROWSER;
         g_browse_dev = o->select;
         g_browse_sel = 0;
@@ -202,6 +212,32 @@ void render_load(const render_options_t *o) {
     home_scroll_set_offset(o->scroll);
     if (o->has_list_top) list_scroll_to(o->list_top);
     else list_scroll_set_drag(o->scroll);
+    if (o->view && (strcmp(o->view, "ha-group") == 0 || strcmp(o->view, "ha-slider") == 0 ||
+                    strcmp(o->view, "ha-device") == 0)) {
+        /* the Home Assistant devices' states as RF_MSG_HA_STATE gives them: every third one off,
+           the others on at a level that grows with the index */
+        int k = 0;
+        for (int i = 0; i < g_rf_device_count; i++) {
+            if (!remote_ha_is_device(i)) continue;
+            uint8_t p[25] = {0};
+            memcpy(p, g_rf_devices[i].id, strnlen(g_rf_devices[i].id, 4));
+            p[4] = 1;
+            p[5] = k % 3 == 1 ? 0 : 1;
+            unsigned level = p[5] ? 70 + 310 * (unsigned)k : 0xFFFF;
+            p[6] = (uint8_t)(level & 0xFF);
+            p[7] = (uint8_t)(level >> 8);
+            remote_ha_state_frame(p);
+            k++;
+        }
+    }
+    if (o->view && strcmp(o->view, "ha-slider") == 0) {
+        /* a Home Assistant device's first row, its slider, held by a finger at 60 % of the track */
+        int y = UI_CONTENT_Y;
+        while (y < FB_HEIGHT && list_item_at(FB_WIDTH / 2, y) != 0) y++;
+        int width = FB_WIDTH - 2 * 8, x = 8 + 12 + (width - 24) * 6 / 10;
+        ha_slider_touch_down(30, y + 4);
+        ha_slider_touch_move(x, y + 6);
+    }
 }
 
 void render_keyword_sheet(const char *title, const char *icons) {

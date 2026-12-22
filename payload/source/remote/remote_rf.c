@@ -782,8 +782,9 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    /* payload[7]: bits 16 to 23 of the capabilities; payload[9]: RF_CAP9_* */
-    payload[7] = (uint8_t)(RF_CAP_NAV_KEYS >> 16);
+    /* payload[7]: bits 16 to 23 of the capabilities (navigation keys, Home Assistant devices);
+     * payload[9]: RF_CAP9_* */
+    payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES) >> 16);
     payload[9] = RF_CAP9_DEVICE_ICONS;
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 10);
     rf_send_frame(&f);

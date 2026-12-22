@@ -34,7 +34,7 @@ static bool previous_page(void) {
 static bool go_back(void) {
     switch (g_current_view) {
         case VIEW_DEVICE_BROWSER:
-            if (g_browse_dev < 0) return previous_page();
+            if (!device_browser_in_sub()) return previous_page();
             device_browser_back();
             return true;
         case VIEW_DEVICES:

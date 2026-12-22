@@ -309,6 +309,12 @@ typedef enum {
     STR_NO_GESTURES,
     STR_ORIGINAL_GESTURE_PAGE,
     STR_SNAP_ROWS,
+    STR_HA_AWAY,
+    STR_HA_NOT_SENT,
+    STR_HOME_ASSISTANT,
+    STR_HA_BY_AREA,
+    STR_HA_BY_DOMAIN,
+    STR_HA_NO_AREA,
     STR_COUNT
 } remote_str_id_t;
 

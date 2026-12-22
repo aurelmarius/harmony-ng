@@ -5838,7 +5838,7 @@ catalog (12.2), the exported devices with the rules for the other writers and th
 (12.3), the commands (12.4: every sender, the results, what each sender gets), the state of the
 exported devices (12.5, through the reports of section 13), the bridge status and forget (12.6).
 `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote that does not report
-`RF_CAP_HA_DEVICES` (12.3 "Remotes"; `remote_ui` follows in its own change), and a change of
+`RF_CAP_HA_DEVICES` (12.3 "Remotes"; the touchscreen remotes' `remote_ui` does), and a change of
 them alone asks for a sync only when a remote takes them. The fixed `value` of 4.6 and
 the key maps (12.4 "Fixed values in bindings") is implemented too. The capability `ha_bridge`
 (`GET /api/status`, the snapshot's `hub.capabilities`) is announced since 12.1 to 12.6 work
@@ -6477,7 +6477,7 @@ a catalog takes the place.
 Answer: `{"ok": true, "removed": 9, "kept": 3}`.
 
 `GET /api/ha-bridge/icons` (every role) and `POST /api/ha-bridge/icons` (admin): the icons the
-touchscreen remotes that report `RF_CAP_HA_DEVICES` draw for Home Assistant:
+touchscreen remotes draw for Home Assistant, chosen in the web app under a remote's settings:
 
 ```json
 {"icons": {"homeassistant": "home.png", "ha_light": "bulb_on.png", "ha_cover": null}}

@@ -1142,7 +1142,7 @@ void render_adjacent_page(ui_view_t page) {
         case VIEW_GESTURES:       render_gestures_screen(); break;
         case VIEW_NUMPAD:         render_numpad_screen(); break;
         case VIEW_FAVORITES:      render_favorites_screen(); break;
-        case VIEW_DEVICE_BROWSER: render_device_list(true); break;
+        case VIEW_DEVICE_BROWSER: render_device_parent(); break;
         case VIEW_SETTINGS:
             if (g_current_view == VIEW_SETTINGS) render_settings_parent();
             else render_settings_categories();
